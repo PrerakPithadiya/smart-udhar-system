@@ -1,0 +1,189 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// User model with authentication
+model User {
+  id                  String    @id @default(uuid())
+  name                String
+  email               String    @unique
+  avatar              String?
+  role                String    @default("user")
+  business_name       String?
+  organization_id     String
+  mobile              String?
+  password_hash       String?
+  join_date           DateTime  @default(now())
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
+  created_by_user_id  String?
+  created_source      String?
+  credentials_provided Boolean @default(false)
+  custom_categories   Json?
+
+  // Relations
+  customers           Customer[]
+  items               Item[]
+  udhaar_transactions UdhaarTransaction[]
+  payment_transactions PaymentTransaction[]
+  bill_items          BillItem[]
+  user_settings       UserSetting[]
+
+  @@index([email])
+  @@index([organization_id])
+}
+
+model Customer {
+  id              String    @id @default(uuid())
+  name            String
+  email           String?
+  mobile          String
+  balance         Decimal   @default(0)
+  status          String    @default("active")
+  last_activity   DateTime?
+  address         String?
+  notes           String?
+  join_date       DateTime  @default(now())
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+  organization_id String?
+  user_id         String
+
+  // Relations
+  user            User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  udhaar_transactions UdhaarTransaction[]
+  payment_transactions PaymentTransaction[]
+
+  @@index([mobile])
+  @@index([email])
+  @@index([status])
+  @@index([user_id])
+}
+
+model Item {
+  id              String    @id @default(uuid())
+  name            String
+  code            String    @unique
+  hsn_code        String?
+  price           Decimal
+  unit            String
+  category        String
+  description     String?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+  organization_id String?
+  user_id         String
+
+  // Relations
+  user            User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  bill_items      BillItem[]
+
+  @@index([code])
+  @@index([category])
+  @@index([user_id])
+}
+
+model UdhaarTransaction {
+  id                String    @id @default(uuid())
+  customer_id       String
+  customer_name     String
+  bill_number       String    @unique
+  date              DateTime
+  paid_date         DateTime?
+  due_date          DateTime
+  amount            Decimal
+  status            String    @default("Unpaid")
+  category          String
+  notes             String?
+  discount          Decimal   @default(0)
+  transport_charge  Decimal   @default(0)
+  round_off         Decimal   @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  organization_id   String?
+  user_id           String
+
+  // Relations
+  user              User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  customer          Customer  @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  bill_items        BillItem[]
+
+  @@index([customer_id])
+  @@index([status])
+  @@index([due_date])
+  @@index([user_id])
+}
+
+model BillItem {
+  id                    String    @id @default(uuid())
+  udhaar_transaction_id String
+  item_id               String
+  name                  String
+  quantity              Decimal
+  unit                  String
+  rate                  Decimal
+  amount                Decimal
+  created_at            DateTime  @default(now())
+  user_id               String
+  organization_id       String?
+
+  // Relations
+  user                  User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  udhaar_transaction    UdhaarTransaction @relation(fields: [udhaar_transaction_id], references: [id], onDelete: Cascade)
+  item                  Item      @relation(fields: [item_id], references: [id])
+
+  @@index([udhaar_transaction_id])
+  @@index([user_id])
+}
+
+model PaymentTransaction {
+  id              String    @id @default(uuid())
+  bill_number     String
+  customer_id     String
+  customer_name   String
+  date            DateTime
+  paid_date       DateTime?
+  amount          Decimal
+  payment_mode    String
+  reference_number String
+  status          String    @default("Paid")
+  notes           String?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+  organization_id String?
+  user_id         String
+
+  // Relations
+  user            User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  customer        Customer  @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+
+  @@index([customer_id])
+  @@index([status])
+  @@index([date])
+  @@index([user_id])
+}
+
+model UserSetting {
+  id         String    @id @default(uuid())
+  user_id    String    @unique
+  business   Json?
+  notifications Json?
+  theme      String?
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+
+  // Relations
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
