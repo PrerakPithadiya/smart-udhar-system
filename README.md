@@ -1,9 +1,20 @@
-# Smart Udhar System
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+</div>
 
-Documentation and project instructions have been moved to the [docs/](./docs/) directory to keep the root directory organized.
+# Run and deploy your AI Studio app
 
-## Quick Links
-- [Main Documentation](./docs/README.md)
-- [User Guides](./docs/guides/)
-- [Database Schema](./docs/database/db_structure.txt)
-- [Agent Instructions](./docs/agents/AGENTS.md)
+This contains everything you need to run your app locally.
+
+View your app in AI Studio: https://ai.studio/apps/drive/1CL61BgM2INx3WMlsq-q65N6kms_AsR5o
+
+## Run Locally
+
+**Prerequisites:**  Node.js
+
+
+1. Install dependencies:
+   `npm install`
+2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+3. Run the app:
+   `npm run dev`
