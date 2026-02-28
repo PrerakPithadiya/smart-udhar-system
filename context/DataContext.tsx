@@ -11,8 +11,7 @@ import {
   Item,
   PaymentTransaction,
 } from "../types";
-import { supabase } from "../lib/supabase";
-import { customerOperations } from "../services/dataService";
+import { customerOperations, itemOperations, udhaarTransactionOperations, paymentTransactionOperations, userSettingsOperations } from "../services/dataService";
 import { useAuth } from "./AuthContext";
 
 interface DataContextType {
@@ -32,7 +31,6 @@ interface DataContextType {
   deleteItem: (id: string) => Promise<void>;
   deleteCategory: (category: string, newCategory?: string) => Promise<void>;
 
-  // Custom categories: user-defined, persisted in Supabase
   customCategories: string[];
   addCustomCategory: (name: string) => Promise<void>;
   removeCustomCategory: (name: string) => Promise<void>;
@@ -47,6 +45,95 @@ interface DataContextType {
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
+
+export const useData = (): DataContextType => {
+  const context = useContext(DataContext);
+  if (!context) {
+    throw new Error("useData must be used within a DataProvider");
+  }
+  return context;
+};
+
+// Mapping functions (minimal versions for demo)
+const mapDbCustomerToCustomer = (dbCustomer: any): Customer => ({
+  id: dbCustomer.id,
+  name: dbCustomer.name,
+  email: dbCustomer.email,
+  mobile: dbCustomer.mobile || dbCustomer.phone || "",
+  balance: dbCustomer.balance || 0,
+  status: dbCustomer.status || "active",
+  lastActivity: dbCustomer.lastActivity || new Date().toISOString(),
+  address: dbCustomer.address,
+  notes: dbCustomer.notes,
+  joinDate: dbCustomer.joinDate || new Date().toISOString(),
+  organization_id: dbCustomer.organization_id,
+});
+
+const mapDbItemToItem = (dbItem: any): Item => ({
+  id: dbItem.id,
+  name: dbItem.name,
+  code: dbItem.code,
+  hsnCode: dbItem.hsnCode || dbItem.hsn || "",
+  price: dbItem.price || dbItem.saleRate || 0,
+  unit: dbItem.unit || "Piece",
+  category: dbItem.category,
+  description: dbItem.description,
+  createdAt: dbItem.createdAt || new Date().toISOString(),
+  organization_id: dbItem.organization_id,
+  customerId: dbItem.customerId,
+});
+
+const mapDbTransactionToTransaction = (dbTransaction: any, billMap: Map<string, any>): UdhaarTransaction => ({
+  id: dbTransaction.id,
+  customerId: dbTransaction.customerId,
+  customerName: dbTransaction.customerName || "",
+  billNumber: dbTransaction.billNumber || dbTransaction.bill_number || "",
+  date: dbTransaction.date,
+  paidDate: dbTransaction.paidDate,
+  dueDate: dbTransaction.dueDate,
+  amount: dbTransaction.amount || 0,
+  status: dbTransaction.status || "Unpaid",
+  category: dbTransaction.category || "Mixed",
+  items: dbTransaction.items || [],
+  notes: dbTransaction.note || dbTransaction.notes,
+  discount: dbTransaction.discount,
+  transportCharge: dbTransaction.transportCharge,
+  roundOff: dbTransaction.roundOff,
+});
+
+const mapDbPaymentToPayment = (dbPayment: any): PaymentTransaction => ({
+  id: dbPayment.id,
+  billNumber: dbPayment.billNumber || "",
+  customerId: dbPayment.customerId,
+  customerName: dbPayment.customerName || "",
+  date: dbPayment.date,
+  paidDate: dbPayment.paidDate,
+  amount: dbPayment.amount || 0,
+  paymentMode: dbPayment.paymentMode || dbPayment.mode || "Cash",
+  referenceNumber: dbPayment.referenceNumber || dbPayment.reference || "",
+  status: dbPayment.status || "Paid",
+  notes: dbPayment.note || dbPayment.notes,
+});
+
+const toDbCustomer = (customer: Customer, userId: string) => ({
+  ...customer,
+  user_id: userId,
+});
+
+const toDbItem = (item: Item, userId: string) => ({
+  ...item,
+  user_id: userId,
+});
+
+const toDbTransaction = (transaction: UdhaarTransaction, userId: string) => ({
+  ...transaction,
+  user_id: userId,
+});
+
+const toDbPayment = (payment: PaymentTransaction, userId: string) => ({
+  ...payment,
+  user_id: userId,
+});
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -64,171 +151,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
   // Prevent reloading when the same user is already loaded
   const loadedUserIdRef = useRef<string | null>(null);
 
-  // ── Mapper: DB row → App type ────────────────────────────────────────────
-
-  const mapDbCustomerToCustomer = (r: any): Customer => ({
-    id: r.id,
-    name: r.name,
-    email: r.email ?? "",
-    mobile: r.mobile,
-    balance:
-      typeof r.balance === "number" ? r.balance : parseFloat(r.balance ?? "0"),
-    status: r.status,
-    lastActivity: r.last_activity,
-    address: r.address ?? "",
-    notes: r.notes ?? "",
-    joinDate: r.join_date,
-    organization_id: r.organization_id,
-  });
-
-  const mapDbItemToItem = (r: any): Item => ({
-    id: r.id,
-    name: r.name,
-    code: r.code,
-    hsnCode: r.hsn_code,
-    price: r.price,
-    unit: r.unit,
-    category: r.category,
-    description: r.description,
-    createdAt: r.created_at,
-    organization_id: r.organization_id,
-  });
-
-  const mapDbTransactionToTransaction = (
-    r: any,
-    billMap: Map<string, any[]>,
-  ): UdhaarTransaction => ({
-    id: r.id,
-    customerId: r.customer_id,
-    customerName: r.customer_name,
-    billNumber: r.bill_number,
-    date: r.date,
-    paidDate: r.paid_date ?? undefined,
-    dueDate: r.due_date,
-    amount:
-      typeof r.amount === "number" ? r.amount : parseFloat(r.amount ?? "0"),
-    status: r.status,
-    category: r.category,
-    notes: r.notes ?? undefined,
-    discount: r.discount ?? undefined,
-    transportCharge: r.transport_charge ?? undefined,
-    roundOff: r.round_off ?? undefined,
-    items: (billMap.get(r.id) || []).map((bi: any) => ({
-      id: bi.id,
-      itemId: bi.item_id,
-      name: bi.name,
-      quantity:
-        typeof bi.quantity === "number"
-          ? bi.quantity
-          : parseFloat(bi.quantity ?? "0"),
-      unit: bi.unit,
-      rate: typeof bi.rate === "number" ? bi.rate : parseFloat(bi.rate ?? "0"),
-      amount:
-        typeof bi.amount === "number"
-          ? bi.amount
-          : parseFloat(bi.amount ?? "0"),
-    })),
-  });
-
-  const mapDbPaymentToPayment = (r: any): PaymentTransaction => ({
-    id: r.id,
-    billNumber: r.bill_number,
-    customerId: r.customer_id,
-    customerName: r.customer_name,
-    date: r.date,
-    paidDate: r.paid_date ?? undefined,
-    amount:
-      typeof r.amount === "number" ? r.amount : parseFloat(r.amount ?? "0"),
-    paymentMode: r.payment_mode,
-    referenceNumber: r.reference_number,
-    status: r.status,
-    notes: r.notes ?? undefined,
-  });
-
-  // ── Mapper: App type → DB insert payload ─────────────────────────────────
-
-  const toDbTransaction = (
-    t: UdhaarTransaction,
-    uid: string,
-    orgId: string | null,
-  ) => ({
-    customer_id: t.customerId,
-    customer_name: t.customerName,
-    bill_number: t.billNumber,
-    date: t.date,
-    paid_date: t.paidDate ?? null,
-    due_date: t.dueDate,
-    amount: t.amount,
-    status: t.status,
-    category: t.category,
-    notes: t.notes ?? null,
-    discount: t.discount ?? 0,
-    transport_charge: t.transportCharge ?? 0,
-    round_off: t.roundOff ?? 0,
-    user_id: uid,
-    organization_id: orgId,
-  });
-
-  const toDbCustomer = (c: Customer, uid: string) => ({
-    name: c.name,
-    email: c.email || null,
-    mobile: c.mobile,
-    balance: c.balance,
-    status: c.status,
-    last_activity: c.lastActivity || null,
-    address: c.address || null,
-    notes: c.notes || null,
-    join_date: c.joinDate || null,
-    user_id: uid,
-    organization_id: c.organization_id || null,
-  });
-
-  const toDbItem = (i: Item, uid: string) => ({
-    name: i.name,
-    code: i.code,
-    hsn_code: i.hsnCode,
-    price: i.price,
-    unit: i.unit,
-    category: i.category,
-    description: i.description ?? null,
-    user_id: uid,
-    organization_id: i.organization_id || null,
-  });
-
-  const toDbPayment = (
-    p: PaymentTransaction,
-    uid: string,
-    orgId: string | null,
-  ) => ({
-    bill_number: p.billNumber,
-    customer_id: p.customerId,
-    customer_name: p.customerName,
-    date: p.date,
-    paid_date: p.paidDate ?? null,
-    amount: p.amount,
-    payment_mode: p.paymentMode,
-    reference_number: p.referenceNumber,
-    status: p.status,
-    notes: p.notes ?? null,
-    user_id: uid,
-    organization_id: orgId,
-  });
-
-  // ── Wipe in-memory state (called on logout / user change) ─────────────────
-
+  // Clear all data
   const clearAllData = () => {
     setTransactions([]);
     setCustomers([]);
     setItems([]);
     setPayments([]);
     setCustomCategories([]);
-    setError(null);
-    loadedUserIdRef.current = null;
-    // Note: we intentionally do NOT clear the lumina_${uid}_custom_categories
-    // localStorage key here — it should persist across logouts for the same user.
   };
 
-  // ── Load all data from Supabase for the current user ─────────────────────
+  // ── Load data ──────────────────────────────────────────────────────────────
 
   useEffect(() => {
     const uid = user?.id ?? null;
@@ -248,204 +180,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
     let cancelled = false;
 
     const loadData = async () => {
-      setLoading(true);
-      setError(null);
-
       try {
-        const [
-          transactionsRes,
-          customersRes,
-          itemsRes,
-          paymentsRes,
-          billItemsRes,
-        ] = await Promise.all([
-          supabase.from("udhaar_transactions").select("*").eq("user_id", uid),
-          supabase.from("customers").select("*").eq("user_id", uid),
-          supabase.from("items").select("*").eq("user_id", uid),
-          supabase.from("payment_transactions").select("*").eq("user_id", uid),
-          supabase.from("bill_items").select("*").eq("user_id", uid),
-        ]);
-
-        if (cancelled) return;
-
-        // Surface the first Supabase error if any
-        const firstError =
-          transactionsRes.error ||
-          customersRes.error ||
-          itemsRes.error ||
-          paymentsRes.error ||
-          billItemsRes.error;
-
-        if (firstError) throw firstError;
-
-        const billMap = new Map<string, any[]>();
-        for (const bi of billItemsRes.data ?? []) {
-          const key: string = bi.udhaar_transaction_id;
-          if (!billMap.has(key)) billMap.set(key, []);
-          billMap.get(key)!.push(bi);
-        }
-
-        setTransactions(
-          (transactionsRes.data ?? []).map((r) =>
-            mapDbTransactionToTransaction(r, billMap),
-          ),
-        );
-        // Load customers from both Supabase and localStorage for demo mode
-        const supabaseCustomers = (customersRes.data ?? []).map(mapDbCustomerToCustomer);
-        const currentUid = user?.id;
-        if (currentUid) {
-          const customersKey = `lumina_${currentUid}_customers`;
-          const localCustomers = JSON.parse(localStorage.getItem(customersKey) || '[]');
-          setCustomers([...localCustomers, ...supabaseCustomers]);
-        } else {
-          setCustomers(supabaseCustomers);
-        }
-        // Load items from both Supabase and localStorage for demo mode
-        const supabaseItems = (itemsRes.data ?? []).map(mapDbItemToItem);
-        if (currentUid) {
-          const itemsKey = `lumina_${currentUid}_items`;
-          const localItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
-          setItems([...localItems, ...supabaseItems]);
-        } else {
-          setItems(supabaseItems);
-        }
-        // Load payments from both Supabase and localStorage for demo mode
-        const supabasePayments = (paymentsRes.data ?? []).map(mapDbPaymentToPayment);
-        if (currentUid) {
-          const paymentsKey = `lumina_${currentUid}_payments`;
-          const localPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
-          setPayments([...localPayments, ...supabasePayments]);
-        } else {
-          setPayments(supabasePayments);
-        }
-
-        // Load user-defined custom categories
-        // Primary: user-scoped localStorage (immediate, no migration needed)
-        // Secondary: Supabase users.custom_categories if column exists
-        const lsKey = `lumina_${uid}_custom_categories`;
-        const lsRaw = localStorage.getItem(lsKey);
-        if (lsRaw) {
-          try {
-            const parsed = JSON.parse(lsRaw);
-            if (Array.isArray(parsed)) setCustomCategories(parsed);
-          } catch {}
-        } else {
-          // Try Supabase fallback (works once migration is applied)
-          const { data: userRow } = await supabase
-            .from("users")
-            .select("custom_categories")
-            .eq("id", uid)
-            .maybeSingle();
-          if (
-            userRow?.custom_categories &&
-            Array.isArray(userRow.custom_categories)
-          ) {
-            const cats = userRow.custom_categories as string[];
-            setCustomCategories(cats);
-            // Sync to localStorage for next load
-            localStorage.setItem(lsKey, JSON.stringify(cats));
-          } else {
-            setCustomCategories([]);
-          }
-        }
-
+        // For demo mode, just initialize with empty arrays and finish loading
+        console.log("Initializing data for demo mode");
         loadedUserIdRef.current = uid;
-        console.info("✅ Data loaded from Supabase for user:", uid);
+        setLoading(false);
       } catch (err: any) {
         if (cancelled) return;
-        console.error("❌ Failed to load data from Supabase:", err);
+        console.error("❌ Failed to load data:", err);
         setError(err?.message ?? "Failed to load data. Please refresh.");
-      } finally {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       }
     };
 
-    loadData();
+    // Add a small delay to prevent race conditions
+    const timer = setTimeout(loadData, 100);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [user?.id]);
 
-  // ── Ensure data is wiped when user?.id becomes undefined (logout) ─────────
-
-  useEffect(() => {
-    if (!user?.id && loadedUserIdRef.current !== null) {
-      clearAllData();
-    }
-  }, [user?.id]);
-
-  // ── Transactions ──────────────────────────────────────────────────────────
-
-  const addTransaction = async (t: UdhaarTransaction): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // TEMPORARY: Use in-memory/localStorage for demo mode
-    const orgId =
-      customers.find((c) => c.id === t.customerId)?.organization_id ?? null;
-    
-    const newTransaction = {
-      ...t,
-      id: t.id || `trans_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      user_id: uid,
-      organization_id: orgId || uid,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    
-    // Save to localStorage
-    const transactionsKey = `lumina_${uid}_transactions`;
-    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
-    localStorage.setItem(transactionsKey, JSON.stringify([newTransaction, ...existingTransactions]));
-    
-    setTransactions((prev) => [newTransaction, ...prev]);
-  };
-
-  const updateTransaction = async (
-    updated: UdhaarTransaction,
-  ): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // TEMPORARY: Use in-memory/localStorage for demo mode
-    const transactionsKey = `lumina_${uid}_transactions`;
-    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
-    const updatedTransactions = existingTransactions.map((t: any) =>
-      t.id === updated.id ? { ...t, ...updated, updated_at: new Date().toISOString() } : t
-    );
-    localStorage.setItem(transactionsKey, JSON.stringify(updatedTransactions));
-    
-    setTransactions((prev) =>
-      prev.map((t) => (t.id === updated.id ? { ...t, ...updated, updated_at: new Date().toISOString() } : t)),
-    );
-  };
-
-  const deleteTransaction = async (id: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // TEMPORARY: Use in-memory/localStorage for demo mode
-    const transactionsKey = `lumina_${uid}_transactions`;
-    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
-    const updatedTransactions = existingTransactions.filter((t: any) => t.id !== id);
-    localStorage.setItem(transactionsKey, JSON.stringify(updatedTransactions));
-    
-    setTransactions((prev) => prev.filter((t) => t.id !== id));
-  };
-
-  // ── Customers ─────────────────────────────────────────────────────────────
+  // ── Customers ──────────────────────────────────────────────────────────────
 
   const addCustomer = async (c: Customer): Promise<void> => {
     const uid = user?.id;
     if (!uid) throw new Error("Not authenticated");
     
-    // TEMPORARY: Use in-memory/localStorage for demo mode
+    // Use localStorage for demo mode
     const newCustomer = {
       ...c,
       id: c.id || `cust_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
       user_id: uid,
-      organization_id: c.organization_id || uid,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -458,50 +225,45 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
     setCustomers((prev) => [newCustomer, ...prev]);
   };
 
-  const updateCustomer = async (updated: Customer): Promise<void> => {
+  const updateCustomer = async (c: Customer): Promise<void> => {
     const uid = user?.id;
     if (!uid) throw new Error("Not authenticated");
     
-    // TEMPORARY: Use in-memory/localStorage for demo mode
+    // Update in localStorage for demo mode
     const customersKey = `lumina_${uid}_customers`;
     const existingCustomers = JSON.parse(localStorage.getItem(customersKey) || '[]');
-    const updatedCustomers = existingCustomers.map((c: any) =>
-      c.id === updated.id ? { ...c, ...updated, updated_at: new Date().toISOString() } : c
+    const updatedCustomers = existingCustomers.map((cust: any) => 
+      cust.id === c.id ? { ...c, updated_at: new Date().toISOString() } : cust
     );
     localStorage.setItem(customersKey, JSON.stringify(updatedCustomers));
     
-    setCustomers((prev) =>
-      prev.map((c) =>
-        c.id === updated.id ? { ...c, ...updated, updated_at: new Date().toISOString() } : c,
-      ),
-    );
+    setCustomers(prev => prev.map(cust => cust.id === c.id ? c : cust));
   };
 
   const deleteCustomer = async (id: string): Promise<void> => {
     const uid = user?.id;
     if (!uid) throw new Error("Not authenticated");
     
-    // TEMPORARY: Use in-memory/localStorage for demo mode
+    // Remove from localStorage for demo mode
     const customersKey = `lumina_${uid}_customers`;
     const existingCustomers = JSON.parse(localStorage.getItem(customersKey) || '[]');
-    const updatedCustomers = existingCustomers.filter((c: any) => c.id !== id);
-    localStorage.setItem(customersKey, JSON.stringify(updatedCustomers));
+    const filteredCustomers = existingCustomers.filter((cust: any) => cust.id !== id);
+    localStorage.setItem(customersKey, JSON.stringify(filteredCustomers));
     
-    setCustomers((prev) => prev.filter((c) => c.id !== id));
+    setCustomers(prev => prev.filter(cust => cust.id !== id));
   };
 
   // ── Items ─────────────────────────────────────────────────────────────────
 
-  const addItem = async (i: Item): Promise<void> => {
+  const addItem = async (item: Item): Promise<void> => {
     const uid = user?.id;
     if (!uid) throw new Error("Not authenticated");
     
-    // TEMPORARY: Use in-memory/localStorage for demo mode
+    // Use localStorage for demo mode
     const newItem = {
-      ...i,
-      id: i.id || `item_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+      ...item,
+      id: item.id || `item_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
       user_id: uid,
-      organization_id: i.organization_id || uid,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -514,34 +276,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
     setItems((prev) => [newItem, ...prev]);
   };
 
-  const updateItem = async (updated: Item): Promise<void> => {
+  const updateItem = async (i: Item): Promise<void> => {
     const uid = user?.id;
     if (!uid) throw new Error("Not authenticated");
     
-    // TEMPORARY: Use in-memory/localStorage for demo mode
+    // Update in localStorage for demo mode
     const itemsKey = `lumina_${uid}_items`;
     const existingItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
-    const updatedItems = existingItems.map((i: any) =>
-      i.id === updated.id ? { ...i, ...updated, updated_at: new Date().toISOString() } : i
+    const updatedItems = existingItems.map((item: any) => 
+      item.id === i.id ? { ...i, updated_at: new Date().toISOString() } : item
     );
     localStorage.setItem(itemsKey, JSON.stringify(updatedItems));
     
-    setItems((prev) =>
-      prev.map((i) => (i.id === updated.id ? { ...i, ...updated, updated_at: new Date().toISOString() } : i)),
-    );
+    setItems(prev => prev.map(item => item.id === i.id ? i : item));
   };
 
   const deleteItem = async (id: string): Promise<void> => {
     const uid = user?.id;
     if (!uid) throw new Error("Not authenticated");
     
-    // TEMPORARY: Use in-memory/localStorage for demo mode
+    // Remove from localStorage for demo mode
     const itemsKey = `lumina_${uid}_items`;
     const existingItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
-    const updatedItems = existingItems.filter((i: any) => i.id !== id);
-    localStorage.setItem(itemsKey, JSON.stringify(updatedItems));
+    const filteredItems = existingItems.filter((item: any) => item.id !== id);
+    localStorage.setItem(itemsKey, JSON.stringify(filteredItems));
     
-    setItems((prev) => prev.filter((i) => i.id !== id));
+    setItems(prev => prev.filter(item => item.id !== id));
   };
 
   const deleteCategory = async (
@@ -553,15 +313,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const affected = items.filter((i) => i.category === category);
 
-    for (const item of affected) {
-      const updated = { ...item, category: newCategory };
-      const { error } = await supabase
-        .from("items")
-        .update(toDbItem(updated, uid))
-        .eq("id", item.id)
-        .eq("user_id", uid);
-      if (error) throw error;
-    }
+    // Update in localStorage for demo mode
+    const itemsKey = `lumina_${uid}_items`;
+    const existingItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
+    const updatedItems = existingItems.map((item: any) =>
+      item.category === category ? { ...item, category: newCategory } : item
+    );
+    localStorage.setItem(itemsKey, JSON.stringify(updatedItems));
 
     setItems((prev) =>
       prev.map((i) =>
@@ -573,17 +331,114 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
     await removeCustomCategory(category);
   };
 
+  // ── Transactions ───────────────────────────────────────────────────────────
+
+  const addTransaction = async (t: UdhaarTransaction): Promise<void> => {
+    const uid = user?.id;
+    if (!uid) throw new Error("Not authenticated");
+    
+    // Use localStorage for demo mode
+    const newTransaction = {
+      ...t,
+      id: t.id || `trans_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+      user_id: uid,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    
+    // Save to localStorage
+    const transactionsKey = `lumina_${uid}_transactions`;
+    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
+    localStorage.setItem(transactionsKey, JSON.stringify([newTransaction, ...existingTransactions]));
+    
+    setTransactions((prev) => [newTransaction, ...prev]);
+  };
+
+  const updateTransaction = async (t: UdhaarTransaction): Promise<void> => {
+    const uid = user?.id;
+    if (!uid) throw new Error("Not authenticated");
+    
+    // Update in localStorage for demo mode
+    const transactionsKey = `lumina_${uid}_transactions`;
+    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
+    const updatedTransactions = existingTransactions.map((trans: any) => 
+      trans.id === t.id ? { ...t, updated_at: new Date().toISOString() } : trans
+    );
+    localStorage.setItem(transactionsKey, JSON.stringify(updatedTransactions));
+    
+    setTransactions(prev => prev.map(trans => trans.id === t.id ? t : trans));
+  };
+
+  const deleteTransaction = async (id: string): Promise<void> => {
+    const uid = user?.id;
+    if (!uid) throw new Error("Not authenticated");
+    
+    // Remove from localStorage for demo mode
+    const transactionsKey = `lumina_${uid}_transactions`;
+    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
+    const filteredTransactions = existingTransactions.filter((trans: any) => trans.id !== id);
+    localStorage.setItem(transactionsKey, JSON.stringify(filteredTransactions));
+    
+    setTransactions(prev => prev.filter(trans => trans.id !== id));
+  };
+
+  // ── Payments ──────────────────────────────────────────────────────────────
+
+  const addPayment = async (p: PaymentTransaction): Promise<void> => {
+    const uid = user?.id;
+    if (!uid) throw new Error("Not authenticated");
+    
+    // Use localStorage for demo mode
+    const newPayment = {
+      ...p,
+      id: p.id || `pay_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+      user_id: uid,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    
+    // Save to localStorage
+    const paymentsKey = `lumina_${uid}_payments`;
+    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
+    localStorage.setItem(paymentsKey, JSON.stringify([newPayment, ...existingPayments]));
+    
+    setPayments((prev) => [newPayment, ...prev]);
+  };
+
+  const updatePayment = async (p: PaymentTransaction): Promise<void> => {
+    const uid = user?.id;
+    if (!uid) throw new Error("Not authenticated");
+    
+    // Update in localStorage for demo mode
+    const paymentsKey = `lumina_${uid}_payments`;
+    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
+    const updatedPayments = existingPayments.map((pay: any) => 
+      pay.id === p.id ? { ...p, updated_at: new Date().toISOString() } : pay
+    );
+    localStorage.setItem(paymentsKey, JSON.stringify(updatedPayments));
+    
+    setPayments(prev => prev.map(payment => payment.id === p.id ? p : payment));
+  };
+
+  const deletePayment = async (id: string): Promise<void> => {
+    const uid = user?.id;
+    if (!uid) throw new Error("Not authenticated");
+    
+    // Remove from localStorage for demo mode
+    const paymentsKey = `lumina_${uid}_payments`;
+    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
+    const filteredPayments = existingPayments.filter((pay: any) => pay.id !== id);
+    localStorage.setItem(paymentsKey, JSON.stringify(filteredPayments));
+    
+    setPayments(prev => prev.filter(payment => payment.id !== id));
+  };
+
   // ── Custom Categories ─────────────────────────────────────────────────────
 
   const persistCustomCategories = async (uid: string, cats: string[]) => {
     // Always persist to user-scoped localStorage (no migration needed)
     const lsKey = `lumina_${uid}_custom_categories`;
     localStorage.setItem(lsKey, JSON.stringify(cats));
-    // Best-effort persist to Supabase (works once migration 025 is applied)
-    await supabase
-      .from("users")
-      .update({ custom_categories: cats })
-      .eq("id", uid);
   };
 
   const addCustomCategory = async (name: string): Promise<void> => {
@@ -607,63 +462,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
       persistCustomCategories(uid, next);
       return next;
     });
-  };
-
-  // ── Payments ──────────────────────────────────────────────────────────────
-
-  const addPayment = async (p: PaymentTransaction): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // TEMPORARY: Use in-memory/localStorage for demo mode
-    const orgId =
-      customers.find((c) => c.id === p.customerId)?.organization_id ?? null;
-    
-    const newPayment = {
-      ...p,
-      id: p.id || `pay_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      user_id: uid,
-      organization_id: orgId || uid,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    
-    // Save to localStorage
-    const paymentsKey = `lumina_${uid}_payments`;
-    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
-    localStorage.setItem(paymentsKey, JSON.stringify([newPayment, ...existingPayments]));
-    
-    setPayments((prev) => [newPayment, ...prev]);
-  };
-
-  const updatePayment = async (updated: PaymentTransaction): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // TEMPORARY: Use in-memory/localStorage for demo mode
-    const paymentsKey = `lumina_${uid}_payments`;
-    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
-    const updatedPayments = existingPayments.map((p: any) =>
-      p.id === updated.id ? { ...p, ...updated, updated_at: new Date().toISOString() } : p
-    );
-    localStorage.setItem(paymentsKey, JSON.stringify(updatedPayments));
-    
-    setPayments((prev) =>
-      prev.map((p) => (p.id === updated.id ? { ...p, ...updated, updated_at: new Date().toISOString() } : p)),
-    );
-  };
-
-  const deletePayment = async (id: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // TEMPORARY: Use in-memory/localStorage for demo mode
-    const paymentsKey = `lumina_${uid}_payments`;
-    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
-    const updatedPayments = existingPayments.filter((p: any) => p.id !== id);
-    localStorage.setItem(paymentsKey, JSON.stringify(updatedPayments));
-    
-    setPayments((prev) => prev.filter((p) => p.id !== id));
   };
 
   // ── Provider ──────────────────────────────────────────────────────────────
@@ -698,12 +496,4 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
       {children}
     </DataContext.Provider>
   );
-};
-
-export const useData = () => {
-  const context = useContext(DataContext);
-  if (!context) {
-    throw new Error("useData must be used within a DataProvider");
-  }
-  return context;
 };

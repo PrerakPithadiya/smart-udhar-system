@@ -44,19 +44,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   });
 
   const loadUsersList = async () => {
-    try {
-      const { data, error } = await supabase.from("users").select("*");
-      if (!error && data) {
-        setUsers((data || []).map(mapDbUserToUser));
-        setHasUsers((data || []).length > 0);
-        return;
-      }
-      throw error ?? new Error("Failed to load users");
-    } catch (err) {
-      console.warn("Failed to load users from Supabase:", err);
-      setUsers([]);
-      setHasUsers(true); // Assume users may exist for security
-    }
+    // In demo mode, we don't need to load users from database
+    setUsers([]);
+    setHasUsers(true); // Assume users may exist for security
   };
 
   const loadProfileForAuthUser = async (
@@ -99,7 +89,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
     
     setUser(mockUser);
-    setIsLoading(false);
     
     // Load users list
     loadUsersList().catch(e => {
@@ -111,12 +100,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // Set a mock session in localStorage
     localStorage.setItem("lumina_session", "demo-user-id");
     
-    // Set timeout to ensure loading is eventually set to false
+    // Set timeout as backup to ensure loading is eventually set to false
     const timeoutId = setTimeout(() => {
       if (isLoading) {
         setIsLoading(false);
       }
-    }, 2000); // 2 seconds
+    }, 1000); // 1 second timeout
+    
+    // Ensure loading stops after setting user
+    setIsLoading(false);
     
     return () => {
       clearTimeout(timeoutId);

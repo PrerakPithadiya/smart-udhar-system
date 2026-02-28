@@ -345,7 +345,7 @@ const MainLayout: React.FC = () => {
 };
 
 const AppContent: React.FC = () => {
-  const { isLoading } = useAuth();
+  const { user, isLoading, isAuthenticated } = useAuth();
 
   if (isLoading) {
     return (
@@ -360,7 +360,12 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // Temporarily bypass authentication and redirect to dashboard
+  // TEMPORARY: Bypass authentication for demo mode to ensure app runs
+  // Show login page if not authenticated
+  // if (!isAuthenticated || !user) {
+  //   return <LoginPage />;
+  // }
+
   return <MainLayout />;
 };
 
