@@ -24,6 +24,60 @@ export const userOperations = {
       where: { id },
       data: { custom_categories: categories }
     })
+  },
+
+  findByOrganizationId: async (organizationId: string) => {
+    return await prisma.user.findMany({
+      where: { organization_id: organizationId },
+      orderBy: { created_at: 'asc' }
+    })
+  }
+}
+
+// UserCreationLog: track which user created which (Add Member from profile)
+export const userCreationLogOperations = {
+  create: async (creatorUserId: string, createdUserId: string) => {
+    return await prisma.userCreationLog.create({
+      data: { creator_user_id: creatorUserId, created_user_id: createdUserId }
+    })
+  }
+}
+
+// CreatedMember: users created by another user (stored in separate table, not in User)
+export const createdMemberOperations = {
+  create: async (data: {
+    name: string
+    email: string
+    password_hash: string
+    avatar: string | null
+    organization_id: string
+    creator_user_id: string
+    creator_name: string
+  }) => {
+    return await prisma.createdMember.create({ data })
+  },
+
+  findByEmail: async (email: string) => {
+    return await prisma.createdMember.findUnique({
+      where: { email: email.toLowerCase().trim() }
+    })
+  },
+
+  findById: async (id: string) => {
+    return await prisma.createdMember.findUnique({ where: { id } })
+  },
+
+  findByCreatorUserId: async (creatorUserId: string) => {
+    return await prisma.createdMember.findMany({
+      where: { creator_user_id: creatorUserId },
+      orderBy: { created_at: 'asc' }
+    })
+  },
+
+  deleteForCreator: async (id: string, creatorUserId: string) => {
+    return await prisma.createdMember.deleteMany({
+      where: { id, creator_user_id: creatorUserId }
+    })
   }
 }
 
@@ -132,14 +186,15 @@ export const udhaarTransactionOperations = {
     })
   },
   
-  create: async (data: any, billItems: any[]) => {
+  create: async (data: any, billItems: any[], userId: string) => {
     return await prisma.$transaction(async (tx) => {
       const transaction = await tx.udhaarTransaction.create({ data })
       
       if (billItems && billItems.length > 0) {
         const billItemsData = billItems.map(item => ({
           ...item,
-          udhaar_transaction_id: transaction.id
+          udhaar_transaction_id: transaction.id,
+          user_id: userId
         }))
         await tx.billItem.createMany({ data: billItemsData })
       }
@@ -164,7 +219,8 @@ export const udhaarTransactionOperations = {
       if (billItems && billItems.length > 0) {
         const billItemsData = billItems.map(item => ({
           ...item,
-          udhaar_transaction_id: transaction.id
+          udhaar_transaction_id: transaction.id,
+          user_id: userId
         }))
         await tx.billItem.createMany({ data: billItemsData })
       }

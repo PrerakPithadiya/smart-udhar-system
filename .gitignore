@@ -12,7 +12,12 @@ dist
 dist-ssr
 *.local
 
-# Cursor MCP (may contain Supabase keys)
+# Environment and secrets (do not commit)
+.env
+.env.local
+.env.*.local
+
+# Cursor MCP (may contain secrets)
 .cursor/mcp.json
 
 # Editor directories and files

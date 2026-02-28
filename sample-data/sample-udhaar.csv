@@ -1,0 +1,51 @@
+S.No,Bill No,Customer Name,Bill Date,Amount,Due Date,Status,Settled Date,Category
+1,UB0001,Alpha Traders,2025-01-10,12500,2025-02-10,Unpaid,-,Fertilizers
+2,UB0002,Beta Agro Inputs,2025-01-12,8400,2025-02-12,Paid,2025-02-05,Fertilizers
+3,UB0003,Gamma Seeds House,2025-01-15,15600,2025-03-01,Unpaid,-,Seeds
+4,UB0004,Delta Fertilizers,2025-01-17,22150,2025-02-28,Paid,2025-02-20,Fertilizers
+5,UB0005,Epsilon Farm Care,2025-01-20,9600,2025-02-20,Unpaid,-,Insecticides
+6,UB0006,Zeta Agro Center,2025-01-22,5400,2025-03-05,Unpaid,-,Others
+7,UB0007,Eta Krishi Seva,2025-01-25,11800,2025-02-25,Paid,2025-02-18,Insecticides
+8,UB0008,Theta Agro Mall,2025-01-27,3600,2025-03-10,Unpaid,-,Seeds
+9,UB0009,Iota Agrochem,2025-01-30,7800,2025-02-28,Paid,2025-02-22,Insecticides
+10,UB0010,Kappa Farm Supplies,2025-02-01,4300,2025-03-05,Unpaid,-,Fertilizers
+11,UB0011,Lambda Agro Agency,2025-02-03,15200,2025-03-03,Unpaid,-,Seeds
+12,UB0012,Mu Crop Care,2025-02-05,9100,2025-03-05,Paid,2025-02-28,Fertilizers
+13,UB0013,Nu Krishi Kendra,2025-02-07,7600,2025-03-15,Unpaid,-,Fertilizers
+14,UB0014,Xi Farmers Point,2025-02-09,4200,2025-03-09,Paid,2025-03-01,Others
+15,UB0015,Omicron Agro Hub,2025-02-11,24800,2025-03-20,Unpaid,-,Fertilizers
+16,UB0016,Pi Seed Store,2025-02-13,6400,2025-03-13,Unpaid,-,Seeds
+17,UB0017,Rho Crop Care,2025-02-15,9800,2025-03-25,Paid,2025-03-18,Insecticides
+18,UB0018,Sigma Agro Traders,2025-02-17,11200,2025-03-22,Unpaid,-,Fertilizers
+19,UB0019,Tau Farm Mart,2025-02-19,3600,2025-03-30,Unpaid,-,Others
+20,UB0020,Upsilon Krishi Point,2025-02-21,8700,2025-03-28,Paid,2025-03-21,Fertilizers
+21,UB0021,Phi Seeds & Fert,2025-02-23,9900,2025-03-31,Unpaid,-,Seeds
+22,UB0022,Chi Agrochemicals,2025-02-25,6400,2025-04-05,Unpaid,-,Insecticides
+23,UB0023,Psi Agro Solutions,2025-02-27,15400,2025-04-10,Paid,2025-03-25,Fertilizers
+24,UB0024,Omega Farm Services,2025-03-01,4800,2025-04-05,Unpaid,-,Others
+25,UB0025,Green Valley Store,2025-03-02,7200,2025-04-10,Unpaid,-,Seeds
+26,UB0026,Sunrise Agro,2025-03-03,8800,2025-04-15,Paid,2025-04-01,Fertilizers
+27,UB0027,Shakti Krishi,2025-03-04,5300,2025-04-12,Unpaid,-,Insecticides
+28,UB0028,Annapurna Seeds,2025-03-05,6100,2025-04-18,Unpaid,-,Seeds
+29,UB0029,Kisan Bazaar,2025-03-06,18500,2025-04-20,Paid,2025-04-10,Fertilizers
+30,UB0030,Field Care Center,2025-03-07,3900,2025-04-22,Unpaid,-,Others
+31,UB0031,RiverSide Agro,2025-03-08,9200,2025-04-25,Unpaid,-,Others
+32,UB0032,Hillside Krishi,2025-03-09,5400,2025-04-28,Paid,2025-04-20,Fertilizers
+33,UB0033,Valley Agro Mart,2025-03-10,13400,2025-05-01,Unpaid,-,Fertilizers
+34,UB0034,Prime Agro Store,2025-03-11,3600,2025-05-03,Unpaid,-,Others
+35,UB0035,Rural Seeds Depot,2025-03-12,4500,2025-05-05,Paid,2025-04-27,Seeds
+36,UB0036,Metro Agro Hub,2025-03-13,26800,2025-05-10,Unpaid,-,Fertilizers
+37,UB0037,Village Fresh Agro,2025-03-14,6200,2025-05-08,Unpaid,-,Seeds
+38,UB0038,Happy Farmers,2025-03-15,7900,2025-05-12,Paid,2025-05-01,Fertilizers
+39,UB0039,Krishi Junction,2025-03-16,5800,2025-05-15,Unpaid,-,Others
+40,UB0040,AgroPoint Center,2025-03-17,9100,2025-05-18,Unpaid,-,Fertilizers
+41,UB0041,Harvest Agro Shop,2025-03-18,4700,2025-05-20,Paid,2025-05-10,Seeds
+42,UB0042,FarmCare Hub,2025-03-19,5200,2025-05-22,Unpaid,-,Insecticides
+43,UB0043,GrowMore Agro,2025-03-20,11800,2025-05-25,Unpaid,-,Fertilizers
+44,UB0044,Sai Krishi Seva,2025-03-21,4300,2025-05-28,Paid,2025-05-22,Others
+45,UB0045,Om Agro Store,2025-03-22,7800,2025-05-30,Unpaid,-,Fertilizers
+46,UB0046,Vishwas Agro,2025-03-23,6400,2025-06-02,Unpaid,-,Fertilizers
+47,UB0047,Ganesh Agro Center,2025-03-24,8600,2025-06-05,Paid,2025-06-01,Insecticides
+48,UB0048,Shree Seeds & Fert,2025-03-25,9300,2025-06-08,Unpaid,-,Seeds
+49,UB0049,Alpha Traders,2025-03-26,15200,2025-06-10,Unpaid,-,Fertilizers
+50,UB0050,Beta Agro Inputs,2025-03-27,9800,2025-06-15,Unpaid,-,Fertilizers

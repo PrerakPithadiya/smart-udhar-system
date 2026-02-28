@@ -10,6 +10,7 @@ const REFRESH_EXPIRES_IN = '7d'
 export interface TokenPayload {
   userId: string
   email: string
+  memberId?: string  // Set when logged in as a CreatedMember (userId is then creator_user_id)
 }
 
 export interface AuthTokens {
@@ -18,12 +19,28 @@ export interface AuthTokens {
 }
 
 /**
- * Generate JWT tokens for a user
+ * Generate JWT tokens for a user (main User table)
  */
 export function generateTokens(user: User): AuthTokens {
   const payload: TokenPayload = {
     userId: user.id,
     email: user.email
+  }
+
+  const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN })
+  const refreshToken = jwt.sign(payload, JWT_REFRESH_SECRET, { expiresIn: REFRESH_EXPIRES_IN })
+
+  return { accessToken, refreshToken }
+}
+
+/**
+ * Generate JWT tokens for a CreatedMember (scoped under creator's userId for data access)
+ */
+export function generateTokensForMember(member: { id: string; email: string }, creatorUserId: string): AuthTokens {
+  const payload: TokenPayload = {
+    userId: creatorUserId,
+    email: member.email,
+    memberId: member.id
   }
 
   const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN })

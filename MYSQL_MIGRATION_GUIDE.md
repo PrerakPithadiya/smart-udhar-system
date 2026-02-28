@@ -31,10 +31,6 @@ DATABASE_URL="mysql://smartudhaar:password@localhost:3306/smart_udhaar"
 # JWT Configuration
 JWT_SECRET="your-super-secret-jwt-key-change-this-in-production"
 JWT_REFRESH_SECRET="your-super-secret-refresh-key-change-this-in-production"
-
-# Supabase Configuration (for migration reference)
-VITE_SUPABASE_URL=https://jcnyeuguozfpeamrytna.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjbnlldWd1b3pmcGVhbXJ5dG5hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA0ODkzMzksImV4cCI6MjA4NjA2NTMzOX0.uOq0qkyQ_9KBXAYOJD6rYDMQXCh82ISQ9n3NZaH8iHY
 ```
 
 ### Prisma Schema (prisma/schema.prisma)
@@ -58,24 +54,24 @@ The schema has been converted from PostgreSQL to MySQL:
    ```bash
    npx tsx scripts/test-connection.ts
    ```
-5. **Migrate data from Supabase**:
+5. **Run migration (schema + verification)**:
    ```bash
-   npx tsx scripts/migrate-data.ts
+   npx tsx scripts/execute-migration.ts
    ```
 
-## Key Changes from Supabase to MySQL
+## Key Changes Implemented
 
 ### Database Layer
-- **Before**: Supabase PostgreSQL with RLS policies
-- **After**: MySQL with Prisma ORM and application-level authorization
+- **Previous**: PostgreSQL with RLS policies
+- **Current**: MySQL with Prisma ORM and application-level authorization
 
 ### Authentication
-- **Before**: Supabase Auth with built-in session management
-- **After**: Custom JWT implementation with refresh tokens
+- **Previous**: Third-party Auth with built-in session management
+- **Current**: Custom JWT implementation with refresh tokens
 
 ### Data Access
-- **Before**: Supabase client SDK (.from(), .select(), .insert())
-- **After**: Prisma Client with type-safe queries
+- **Previous**: Client SDK (.from(), .select(), .insert())
+- **Current**: Prisma Client with type-safe queries
 
 ### Authorization
 - **Before**: Row Level Security (RLS) policies in database
@@ -93,13 +89,13 @@ The schema has been converted from PostgreSQL to MySQL:
 Run the following tests to verify the migration:
 
 1. **Connection test**: `npx tsx scripts/test-connection.ts`
-2. **Data migration test**: `npx tsx scripts/migrate-data.ts`
+2. **Migration execution**: `npx tsx scripts/execute-migration.ts`
 3. **Application integration**: Start the development server and test all features
 
 ## Rollback Plan
 
 If issues occur:
-1. Restore the original Supabase configuration
-2. Revert the .env file to use Supabase
-3. Run the application with original Supabase backend
+1. Restore the original database configuration
+2. Revert the .env file to use the previous database
+3. Run the application with the previous database backend
 4. Address migration issues and retry

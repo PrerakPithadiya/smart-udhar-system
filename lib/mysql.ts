@@ -1,7 +1,14 @@
+import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
+import { PrismaMariaDb } from '@prisma/adapter-mariadb'
 
-// Create a single Prisma client instance
-const prisma = new PrismaClient()
+const url = process.env.DATABASE_URL
+if (!url) {
+  throw new Error('DATABASE_URL environment variable is not set')
+}
+
+const adapter = new PrismaMariaDb(url)
+const prisma = new PrismaClient({ adapter } as any)
 
 // Graceful shutdown
 process.on('beforeExit', async () => {

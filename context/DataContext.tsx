@@ -11,7 +11,7 @@ import {
   Item,
   PaymentTransaction,
 } from "../types";
-import { customerOperations, itemOperations, udhaarTransactionOperations, paymentTransactionOperations, userSettingsOperations } from "../services/dataService";
+import { api, ApiError } from "../lib/apiClient";
 import { useAuth } from "./AuthContext";
 
 interface DataContextType {
@@ -21,7 +21,7 @@ interface DataContextType {
   deleteTransaction: (id: string) => Promise<void>;
 
   customers: Customer[];
-  addCustomer: (c: Customer) => Promise<void>;
+  addCustomer: (c: Customer) => Promise<Customer>;
   updateCustomer: (c: Customer) => Promise<void>;
   deleteCustomer: (id: string) => Promise<void>;
 
@@ -54,86 +54,73 @@ export const useData = (): DataContextType => {
   return context;
 };
 
-// Mapping functions (minimal versions for demo)
-const mapDbCustomerToCustomer = (dbCustomer: any): Customer => ({
-  id: dbCustomer.id,
-  name: dbCustomer.name,
-  email: dbCustomer.email,
-  mobile: dbCustomer.mobile || dbCustomer.phone || "",
-  balance: dbCustomer.balance || 0,
-  status: dbCustomer.status || "active",
-  lastActivity: dbCustomer.lastActivity || new Date().toISOString(),
-  address: dbCustomer.address,
-  notes: dbCustomer.notes,
-  joinDate: dbCustomer.joinDate || new Date().toISOString(),
-  organization_id: dbCustomer.organization_id,
-});
+// Map API response to frontend types (API already returns camelCase)
+function toCustomer(r: any): Customer {
+  return {
+    id: r.id,
+    name: r.name,
+    email: r.email ?? "",
+    mobile: r.mobile ?? "",
+    balance: Number(r.balance) ?? 0,
+    status: r.status ?? "active",
+    lastActivity: r.lastActivity ?? new Date().toISOString(),
+    address: r.address,
+    notes: r.notes,
+    joinDate: r.joinDate ?? new Date().toISOString(),
+    organization_id: r.organization_id,
+  };
+}
 
-const mapDbItemToItem = (dbItem: any): Item => ({
-  id: dbItem.id,
-  name: dbItem.name,
-  code: dbItem.code,
-  hsnCode: dbItem.hsnCode || dbItem.hsn || "",
-  price: dbItem.price || dbItem.saleRate || 0,
-  unit: dbItem.unit || "Piece",
-  category: dbItem.category,
-  description: dbItem.description,
-  createdAt: dbItem.createdAt || new Date().toISOString(),
-  organization_id: dbItem.organization_id,
-  customerId: dbItem.customerId,
-});
+function toItem(r: any): Item {
+  return {
+    id: r.id,
+    name: r.name,
+    code: r.code,
+    hsnCode: r.hsnCode ?? "",
+    price: Number(r.price) ?? 0,
+    unit: (r.unit as Item["unit"]) ?? "Piece",
+    category: r.category,
+    description: r.description,
+    createdAt: r.createdAt ?? new Date().toISOString(),
+    organization_id: r.organization_id,
+  };
+}
 
-const mapDbTransactionToTransaction = (dbTransaction: any, billMap: Map<string, any>): UdhaarTransaction => ({
-  id: dbTransaction.id,
-  customerId: dbTransaction.customerId,
-  customerName: dbTransaction.customerName || "",
-  billNumber: dbTransaction.billNumber || dbTransaction.bill_number || "",
-  date: dbTransaction.date,
-  paidDate: dbTransaction.paidDate,
-  dueDate: dbTransaction.dueDate,
-  amount: dbTransaction.amount || 0,
-  status: dbTransaction.status || "Unpaid",
-  category: dbTransaction.category || "Mixed",
-  items: dbTransaction.items || [],
-  notes: dbTransaction.note || dbTransaction.notes,
-  discount: dbTransaction.discount,
-  transportCharge: dbTransaction.transportCharge,
-  roundOff: dbTransaction.roundOff,
-});
+function toTransaction(r: any): UdhaarTransaction {
+  return {
+    id: r.id,
+    customerId: r.customerId,
+    customerName: r.customerName ?? "",
+    billNumber: r.billNumber ?? "",
+    date: typeof r.date === "string" ? r.date.split("T")[0] : r.date,
+    paidDate: r.paidDate ? r.paidDate.split("T")[0] : undefined,
+    dueDate: typeof r.dueDate === "string" ? r.dueDate.split("T")[0] : r.dueDate,
+    amount: Number(r.amount) ?? 0,
+    status: (r.status as UdhaarTransaction["status"]) ?? "Unpaid",
+    category: (r.category as UdhaarTransaction["category"]) ?? "Mixed",
+    items: r.items ?? [],
+    notes: r.notes,
+    discount: Number(r.discount) ?? 0,
+    transportCharge: Number(r.transportCharge) ?? 0,
+    roundOff: Number(r.roundOff) ?? 0,
+  };
+}
 
-const mapDbPaymentToPayment = (dbPayment: any): PaymentTransaction => ({
-  id: dbPayment.id,
-  billNumber: dbPayment.billNumber || "",
-  customerId: dbPayment.customerId,
-  customerName: dbPayment.customerName || "",
-  date: dbPayment.date,
-  paidDate: dbPayment.paidDate,
-  amount: dbPayment.amount || 0,
-  paymentMode: dbPayment.paymentMode || dbPayment.mode || "Cash",
-  referenceNumber: dbPayment.referenceNumber || dbPayment.reference || "",
-  status: dbPayment.status || "Paid",
-  notes: dbPayment.note || dbPayment.notes,
-});
-
-const toDbCustomer = (customer: Customer, userId: string) => ({
-  ...customer,
-  user_id: userId,
-});
-
-const toDbItem = (item: Item, userId: string) => ({
-  ...item,
-  user_id: userId,
-});
-
-const toDbTransaction = (transaction: UdhaarTransaction, userId: string) => ({
-  ...transaction,
-  user_id: userId,
-});
-
-const toDbPayment = (payment: PaymentTransaction, userId: string) => ({
-  ...payment,
-  user_id: userId,
-});
+function toPayment(r: any): PaymentTransaction {
+  return {
+    id: r.id,
+    billNumber: r.billNumber ?? "",
+    customerId: r.customerId,
+    customerName: r.customerName ?? "",
+    date: typeof r.date === "string" ? r.date.split("T")[0] : r.date,
+    paidDate: r.paidDate ? r.paidDate.split("T")[0] : undefined,
+    amount: Number(r.amount) ?? 0,
+    paymentMode: (r.paymentMode as PaymentTransaction["paymentMode"]) ?? "Cash",
+    referenceNumber: r.referenceNumber ?? "",
+    status: (r.status as PaymentTransaction["status"]) ?? "Paid",
+    notes: r.notes,
+  };
+}
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -148,10 +135,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Prevent reloading when the same user is already loaded
   const loadedUserIdRef = useRef<string | null>(null);
 
-  // Clear all data
   const clearAllData = () => {
     setTransactions([]);
     setCustomers([]);
@@ -160,8 +145,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
     setCustomCategories([]);
   };
 
-  // ── Load data ──────────────────────────────────────────────────────────────
-
+  // Load data from API when user is set
   useEffect(() => {
     const uid = user?.id ?? null;
 
@@ -171,300 +155,275 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
-    // Same user already loaded — skip
     if (loadedUserIdRef.current === uid) return;
 
-    // New user: clear previous state first
     clearAllData();
+    loadedUserIdRef.current = uid;
+    setError(null);
+    setLoading(true);
 
     let cancelled = false;
 
-    const loadData = async () => {
+    (async () => {
       try {
-        // For demo mode, just initialize with empty arrays and finish loading
-        console.log("Initializing data for demo mode");
-        loadedUserIdRef.current = uid;
-        setLoading(false);
-      } catch (err: any) {
-        if (cancelled) return;
-        console.error("❌ Failed to load data:", err);
-        setError(err?.message ?? "Failed to load data. Please refresh.");
-        setLoading(false);
-      }
-    };
+        const [customersRes, itemsRes, transactionsRes, paymentsRes, settingsRes] = await Promise.all([
+          api.customers.list(),
+          api.items.list(),
+          api.transactions.list(),
+          api.payments.list(),
+          api.settings.get(),
+        ]);
 
-    // Add a small delay to prevent race conditions
-    const timer = setTimeout(loadData, 100);
+        if (cancelled) return;
+
+        setCustomers(Array.isArray(customersRes) ? customersRes.map(toCustomer) : []);
+        setItems(Array.isArray(itemsRes) ? itemsRes.map(toItem) : []);
+        setTransactions(Array.isArray(transactionsRes) ? transactionsRes.map(toTransaction) : []);
+        setPayments(Array.isArray(paymentsRes) ? paymentsRes.map(toPayment) : []);
+        setCustomCategories(Array.isArray(settingsRes?.customCategories) ? settingsRes.customCategories : []);
+      } catch (err) {
+        if (cancelled) return;
+        const message = err instanceof ApiError ? err.message : "Failed to load data. Please refresh.";
+        setError(message);
+        console.error("Failed to load data:", err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
   }, [user?.id]);
 
-  // ── Customers ──────────────────────────────────────────────────────────────
-
-  const addCustomer = async (c: Customer): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Use localStorage for demo mode
-    const newCustomer = {
-      ...c,
-      id: c.id || `cust_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      user_id: uid,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+  const addCustomer = async (c: Customer): Promise<Customer> => {
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      id: c.id || undefined,
+      name: c.name,
+      email: c.email || undefined,
+      mobile: c.mobile || "",
+      balance: c.balance ?? 0,
+      status: c.status || "active",
+      lastActivity: c.lastActivity,
+      address: c.address,
+      notes: c.notes,
+      joinDate: c.joinDate,
     };
-    
-    // Save to localStorage
-    const customersKey = `lumina_${uid}_customers`;
-    const existingCustomers = JSON.parse(localStorage.getItem(customersKey) || '[]');
-    localStorage.setItem(customersKey, JSON.stringify([newCustomer, ...existingCustomers]));
-    
-    setCustomers((prev) => [newCustomer, ...prev]);
+    const created = await api.customers.create(payload);
+    const customer = toCustomer(created);
+    setCustomers((prev) => [customer, ...prev]);
+    return customer;
   };
 
   const updateCustomer = async (c: Customer): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Update in localStorage for demo mode
-    const customersKey = `lumina_${uid}_customers`;
-    const existingCustomers = JSON.parse(localStorage.getItem(customersKey) || '[]');
-    const updatedCustomers = existingCustomers.map((cust: any) => 
-      cust.id === c.id ? { ...c, updated_at: new Date().toISOString() } : cust
-    );
-    localStorage.setItem(customersKey, JSON.stringify(updatedCustomers));
-    
-    setCustomers(prev => prev.map(cust => cust.id === c.id ? c : cust));
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      name: c.name,
+      email: c.email,
+      mobile: c.mobile,
+      balance: c.balance,
+      status: c.status,
+      address: c.address,
+      notes: c.notes,
+      lastActivity: c.lastActivity,
+      joinDate: c.joinDate,
+    };
+    const updated = await api.customers.update(c.id, payload);
+    setCustomers((prev) => prev.map((cust) => (cust.id === c.id ? toCustomer(updated) : cust)));
   };
 
   const deleteCustomer = async (id: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Remove from localStorage for demo mode
-    const customersKey = `lumina_${uid}_customers`;
-    const existingCustomers = JSON.parse(localStorage.getItem(customersKey) || '[]');
-    const filteredCustomers = existingCustomers.filter((cust: any) => cust.id !== id);
-    localStorage.setItem(customersKey, JSON.stringify(filteredCustomers));
-    
-    setCustomers(prev => prev.filter(cust => cust.id !== id));
+    if (!user?.id) throw new Error("Not authenticated");
+    await api.customers.delete(id);
+    setCustomers((prev) => prev.filter((cust) => cust.id !== id));
   };
 
-  // ── Items ─────────────────────────────────────────────────────────────────
-
   const addItem = async (item: Item): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Use localStorage for demo mode
-    const newItem = {
-      ...item,
-      id: item.id || `item_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      user_id: uid,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      id: item.id || undefined,
+      name: item.name,
+      code: item.code,
+      hsnCode: item.hsnCode || undefined,
+      price: item.price ?? 0,
+      unit: item.unit || "Piece",
+      category: item.category || "Others",
+      description: item.description,
     };
-    
-    // Save to localStorage
-    const itemsKey = `lumina_${uid}_items`;
-    const existingItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
-    localStorage.setItem(itemsKey, JSON.stringify([newItem, ...existingItems]));
-    
-    setItems((prev) => [newItem, ...prev]);
+    const created = await api.items.create(payload);
+    setItems((prev) => [toItem(created), ...prev]);
   };
 
   const updateItem = async (i: Item): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Update in localStorage for demo mode
-    const itemsKey = `lumina_${uid}_items`;
-    const existingItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
-    const updatedItems = existingItems.map((item: any) => 
-      item.id === i.id ? { ...i, updated_at: new Date().toISOString() } : item
-    );
-    localStorage.setItem(itemsKey, JSON.stringify(updatedItems));
-    
-    setItems(prev => prev.map(item => item.id === i.id ? i : item));
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      name: i.name,
+      code: i.code,
+      hsnCode: i.hsnCode,
+      price: i.price,
+      unit: i.unit,
+      category: i.category,
+      description: i.description,
+    };
+    const updated = await api.items.update(i.id, payload);
+    setItems((prev) => prev.map((item) => (item.id === i.id ? toItem(updated) : item)));
   };
 
   const deleteItem = async (id: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Remove from localStorage for demo mode
-    const itemsKey = `lumina_${uid}_items`;
-    const existingItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
-    const filteredItems = existingItems.filter((item: any) => item.id !== id);
-    localStorage.setItem(itemsKey, JSON.stringify(filteredItems));
-    
-    setItems(prev => prev.filter(item => item.id !== id));
+    if (!user?.id) throw new Error("Not authenticated");
+    await api.items.delete(id);
+    setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
   const deleteCategory = async (
     category: string,
-    newCategory = "Others",
+    newCategory = "Others"
   ): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-
+    if (!user?.id) throw new Error("Not authenticated");
     const affected = items.filter((i) => i.category === category);
-
-    // Update in localStorage for demo mode
-    const itemsKey = `lumina_${uid}_items`;
-    const existingItems = JSON.parse(localStorage.getItem(itemsKey) || '[]');
-    const updatedItems = existingItems.map((item: any) =>
-      item.category === category ? { ...item, category: newCategory } : item
-    );
-    localStorage.setItem(itemsKey, JSON.stringify(updatedItems));
-
+    for (const item of affected) {
+      await api.items.update(item.id, { ...item, category: newCategory });
+    }
     setItems((prev) =>
-      prev.map((i) =>
-        i.category === category ? { ...i, category: newCategory } : i,
-      ),
+      prev.map((i) => (i.category === category ? { ...i, category: newCategory } : i))
     );
-
-    // Also remove from the custom categories list if it was user-defined
-    await removeCustomCategory(category);
+    if (customCategories.includes(category)) {
+      const next = customCategories.filter((c) => c !== category);
+      setCustomCategories(next);
+      await api.settings.update({ customCategories: next });
+    }
   };
 
-  // ── Transactions ───────────────────────────────────────────────────────────
-
   const addTransaction = async (t: UdhaarTransaction): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Use localStorage for demo mode
-    const newTransaction = {
-      ...t,
-      id: t.id || `trans_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      user_id: uid,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      id: t.id || undefined,
+      customerId: t.customerId,
+      customerName: t.customerName,
+      billNumber: t.billNumber,
+      date: t.date,
+      paidDate: t.paidDate,
+      dueDate: t.dueDate,
+      amount: t.amount ?? 0,
+      status: t.status || "Unpaid",
+      category: t.category || "Mixed",
+      items: (t.items ?? []).map((bi) => ({
+        itemId: bi.itemId,
+        name: bi.name,
+        quantity: bi.quantity,
+        unit: bi.unit,
+        rate: bi.rate,
+        amount: bi.amount,
+      })),
+      notes: t.notes,
+      discount: t.discount ?? 0,
+      transportCharge: t.transportCharge ?? 0,
+      roundOff: t.roundOff ?? 0,
     };
-    
-    // Save to localStorage
-    const transactionsKey = `lumina_${uid}_transactions`;
-    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
-    localStorage.setItem(transactionsKey, JSON.stringify([newTransaction, ...existingTransactions]));
-    
-    setTransactions((prev) => [newTransaction, ...prev]);
+    const created = await api.transactions.create(payload);
+    setTransactions((prev) => [toTransaction(created), ...prev]);
   };
 
   const updateTransaction = async (t: UdhaarTransaction): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Update in localStorage for demo mode
-    const transactionsKey = `lumina_${uid}_transactions`;
-    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
-    const updatedTransactions = existingTransactions.map((trans: any) => 
-      trans.id === t.id ? { ...t, updated_at: new Date().toISOString() } : trans
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      customerId: t.customerId,
+      customerName: t.customerName,
+      billNumber: t.billNumber,
+      date: t.date,
+      paidDate: t.paidDate,
+      dueDate: t.dueDate,
+      amount: t.amount,
+      status: t.status,
+      category: t.category,
+      items: (t.items ?? []).map((bi) => ({
+        itemId: bi.itemId,
+        name: bi.name,
+        quantity: bi.quantity,
+        unit: bi.unit,
+        rate: bi.rate,
+        amount: bi.amount,
+      })),
+      notes: t.notes,
+      discount: t.discount ?? 0,
+      transportCharge: t.transportCharge ?? 0,
+      roundOff: t.roundOff ?? 0,
+    };
+    const updated = await api.transactions.update(t.id, payload);
+    setTransactions((prev) =>
+      prev.map((tr) => (tr.id === t.id ? toTransaction(updated) : tr))
     );
-    localStorage.setItem(transactionsKey, JSON.stringify(updatedTransactions));
-    
-    setTransactions(prev => prev.map(trans => trans.id === t.id ? t : trans));
   };
 
   const deleteTransaction = async (id: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Remove from localStorage for demo mode
-    const transactionsKey = `lumina_${uid}_transactions`;
-    const existingTransactions = JSON.parse(localStorage.getItem(transactionsKey) || '[]');
-    const filteredTransactions = existingTransactions.filter((trans: any) => trans.id !== id);
-    localStorage.setItem(transactionsKey, JSON.stringify(filteredTransactions));
-    
-    setTransactions(prev => prev.filter(trans => trans.id !== id));
+    if (!user?.id) throw new Error("Not authenticated");
+    await api.transactions.delete(id);
+    setTransactions((prev) => prev.filter((tr) => tr.id !== id));
   };
 
-  // ── Payments ──────────────────────────────────────────────────────────────
-
   const addPayment = async (p: PaymentTransaction): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Use localStorage for demo mode
-    const newPayment = {
-      ...p,
-      id: p.id || `pay_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      user_id: uid,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      id: p.id || undefined,
+      billNumber: p.billNumber || "",
+      customerId: p.customerId,
+      customerName: p.customerName,
+      date: p.date,
+      paidDate: p.paidDate,
+      amount: p.amount ?? 0,
+      paymentMode: p.paymentMode || "Cash",
+      referenceNumber: p.referenceNumber || "",
+      status: p.status || "Paid",
+      notes: p.notes,
     };
-    
-    // Save to localStorage
-    const paymentsKey = `lumina_${uid}_payments`;
-    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
-    localStorage.setItem(paymentsKey, JSON.stringify([newPayment, ...existingPayments]));
-    
-    setPayments((prev) => [newPayment, ...prev]);
+    const created = await api.payments.create(payload);
+    setPayments((prev) => [toPayment(created), ...prev]);
   };
 
   const updatePayment = async (p: PaymentTransaction): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Update in localStorage for demo mode
-    const paymentsKey = `lumina_${uid}_payments`;
-    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
-    const updatedPayments = existingPayments.map((pay: any) => 
-      pay.id === p.id ? { ...p, updated_at: new Date().toISOString() } : pay
+    if (!user?.id) throw new Error("Not authenticated");
+    const payload = {
+      billNumber: p.billNumber,
+      customerId: p.customerId,
+      customerName: p.customerName,
+      date: p.date,
+      paidDate: p.paidDate,
+      amount: p.amount,
+      paymentMode: p.paymentMode,
+      referenceNumber: p.referenceNumber,
+      status: p.status,
+      notes: p.notes,
+    };
+    const updated = await api.payments.update(p.id, payload);
+    setPayments((prev) =>
+      prev.map((pay) => (pay.id === p.id ? toPayment(updated) : pay))
     );
-    localStorage.setItem(paymentsKey, JSON.stringify(updatedPayments));
-    
-    setPayments(prev => prev.map(payment => payment.id === p.id ? p : payment));
   };
 
   const deletePayment = async (id: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
-    
-    // Remove from localStorage for demo mode
-    const paymentsKey = `lumina_${uid}_payments`;
-    const existingPayments = JSON.parse(localStorage.getItem(paymentsKey) || '[]');
-    const filteredPayments = existingPayments.filter((pay: any) => pay.id !== id);
-    localStorage.setItem(paymentsKey, JSON.stringify(filteredPayments));
-    
-    setPayments(prev => prev.filter(payment => payment.id !== id));
-  };
-
-  // ── Custom Categories ─────────────────────────────────────────────────────
-
-  const persistCustomCategories = async (uid: string, cats: string[]) => {
-    // Always persist to user-scoped localStorage (no migration needed)
-    const lsKey = `lumina_${uid}_custom_categories`;
-    localStorage.setItem(lsKey, JSON.stringify(cats));
+    if (!user?.id) throw new Error("Not authenticated");
+    await api.payments.delete(id);
+    setPayments((prev) => prev.filter((pay) => pay.id !== id));
   };
 
   const addCustomCategory = async (name: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) throw new Error("Not authenticated");
+    if (!user?.id) throw new Error("Not authenticated");
     const trimmed = name.trim();
     if (!trimmed) return;
-    setCustomCategories((prev) => {
-      if (prev.includes(trimmed)) return prev;
-      const next = [...prev, trimmed];
-      persistCustomCategories(uid, next);
-      return next;
-    });
+    const next = customCategories.includes(trimmed)
+      ? customCategories
+      : [...customCategories, trimmed];
+    setCustomCategories(next);
+    await api.settings.update({ customCategories: next });
   };
 
   const removeCustomCategory = async (name: string): Promise<void> => {
-    const uid = user?.id;
-    if (!uid) return;
-    setCustomCategories((prev) => {
-      const next = prev.filter((c) => c !== name);
-      persistCustomCategories(uid, next);
-      return next;
-    });
+    if (!user?.id) return;
+    const next = customCategories.filter((c) => c !== name);
+    setCustomCategories(next);
+    await api.settings.update({ customCategories: next });
   };
-
-  // ── Provider ──────────────────────────────────────────────────────────────
 
   return (
     <DataContext.Provider

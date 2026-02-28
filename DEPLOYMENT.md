@@ -6,6 +6,63 @@
 
 ---
 
+## Simple Vercel deployment (short version)
+
+If you just want to get the site live on Vercel with your Hostinger domain, follow these steps.
+
+### 1. Prepare the project
+
+- Make sure it runs locally with:
+
+```bash
+npm install
+npm run dev
+```
+
+If it opens correctly on `http://localhost:5173` (or similar), you are ready.
+
+### 2. Put the code on GitHub
+
+- Create a GitHub repo (if you don’t have one).
+- Push the whole `smart-udhaar-system` folder to GitHub.
+
+### 3. Deploy to Vercel
+
+1. Go to `https://vercel.com` and sign in.
+2. Click **“New Project” → “Import Git Repository”**.
+3. Select your GitHub repo.
+4. In the project settings Vercel shows:
+   - **Framework**: Vite (Vercel usually detects this automatically)
+   - **Build Command**: `npm run build`
+   - **Output Directory**: `dist`
+5. Click **Deploy**.  
+   Vercel will build your app and give you a URL like `https://your-project-name.vercel.app`.
+
+### 4. Connect your Hostinger domain to Vercel
+
+1. In Vercel: go to your project → **Settings → Domains**.
+2. Click **“Add”** and enter `admin.jamkaapcl.com`.
+3. Vercel will show a **CNAME** value (for example `cname.vercel-dns.com`).
+4. In **Hostinger hPanel**:
+   - Go to **Domains → Manage → DNS / DNS Zone**.
+   - Add or edit a **CNAME** record:
+     - **Host / Name**: `admin`
+     - **Value / Points to**: the CNAME Vercel shows (e.g. `cname.vercel-dns.com`)
+     - **TTL**: 3600 (or default)
+5. Wait 5–30 minutes for DNS to update.
+6. Open `https://admin.jamkaapcl.com` in your browser – you should see your Vercel app.
+
+### 5. Backend & database (important)
+
+- This project uses a separate **Node/Express API + Prisma + MySQL** (see `server/index.ts` and `prisma/schema.prisma`).
+- For everything to work (login, customers, udhaar, payments), that API must be:
+  - Deployed somewhere on the internet (for example a VPS or Node hosting), and
+  - Connected to your production MySQL database using `DATABASE_URL` (see `README_DATABASE.md`).
+- In production, the frontend expects the API to be reachable at `/api/...` on the same domain or via a configured base URL.
+- Once your backend is online and pointing to the correct MySQL database, any user visiting `admin.jamkaapcl.com` will use the live system and data will be stored safely.
+
+---
+
 ## Overview
 
 The build pipeline is:
@@ -18,18 +75,16 @@ npm run build  →  dist/  →  upload to host  →  point domain
 
 ## Step 1 — Set your environment variables
 
-Before building, you need a `.env` file with the Supabase credentials.
+Before building, you need a `.env` file with the MySQL database credentials.
 
 Create a file called `.env` in the project root (`E:\smart-udhaar-system\.env`):
 
 ```env
-VITE_SUPABASE_URL=https://YOUR_PROJECT_ID.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_ANON_KEY_HERE
+DATABASE_URL=mysql://username:password@host:port/database_name
 ```
 
 > **Where to find these:**  
-> Supabase Dashboard → Your Project → Project Settings → API →  
-> `Project URL` and `anon public` key
+> Your MySQL hosting provider → Database settings → Connection string (e.g. `mysql://user:password@host:3306/database`)
 
 ---
 
@@ -73,7 +128,7 @@ This creates a `dist/` folder with the compiled static files.
 
 4. Add your environment variables in Vercel:
    - Go to [vercel.com](https://vercel.com) → Your Project → Settings → Environment Variables
-   - Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+   - Add `DATABASE_URL`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` as needed for your API
 
 5. Connect your custom domain:
    - Vercel Dashboard → Your Project → Settings → Domains
@@ -128,11 +183,11 @@ This creates a `dist/` folder with the compiled static files.
 
 ---
 
-## Step 5 — Update Supabase allowed URLs
+## Step 5 — Configure MySQL connection
 
 This is **critical** — without this, login will be blocked on the live domain.
 
-1. Go to **Supabase Dashboard** → Project → Authentication → URL Configuration
+1. Configure your MySQL database connection in your hosting provider's control panel
 2. Add to **Site URL:**
    ```
    https://admin.jamkaapcl.com
@@ -160,14 +215,13 @@ This is **critical** — without this, login will be blocked on the live domain.
 
 | Variable                 | Description                       |
 | ------------------------ | --------------------------------- |
-| `VITE_SUPABASE_URL`      | Your Supabase project URL         |
-| `VITE_SUPABASE_ANON_KEY` | Your Supabase anon/public API key |
+| `DATABASE_URL`           | Your MySQL database connection string |
 
 ---
 
 ## After Deployment — Run the DB migration
 
-If you haven't yet, run this SQL in **Supabase Dashboard → SQL Editor** to enable custom categories:
+If you haven't yet, run the Prisma migration to enable all features:
 
 ```sql
 ALTER TABLE users
@@ -179,5 +233,5 @@ ALTER TABLE users
 ## Support
 
 - Vercel docs: https://vercel.com/docs
-- Supabase auth config: https://supabase.com/docs/guides/auth#redirect-urls
+- MySQL database connection: Configure DATABASE_URL in your environment variables
 - Hostinger DNS help: https://support.hostinger.com/en/articles/dns-management

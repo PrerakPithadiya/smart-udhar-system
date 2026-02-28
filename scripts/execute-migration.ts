@@ -1,5 +1,4 @@
 import { prisma } from '../lib/mysql'
-import { migrateData } from './migrate-data'
 import { testConnection } from './test-connection'
 
 interface MigrationResult {
@@ -36,10 +35,9 @@ class MigrationManager {
       await this.validateSchema()
       this.migrationHistory.push('schema_validation')
       
-      // Step 5: Migrate data from Supabase
-      console.log('5. Migrating data from Supabase...')
-      await migrateData()
-      this.migrationHistory.push('data_migration')
+      // Step 5: Seed/initialize data (optional — schema already created)
+      console.log('5. Data initialization (skipped — MySQL-only setup).')
+      this.migrationHistory.push('data_init')
       
       // Step 6: Verify data integrity
       console.log('6. Verifying data integrity...')
@@ -121,9 +119,8 @@ class MigrationManager {
     
     try {
       // Rollback in reverse order
-      if (this.migrationHistory.includes('data_migration')) {
-        console.log('Rolling back data migration...')
-        await this.rollbackData()
+      if (this.migrationHistory.includes('data_init')) {
+        console.log('Skipping data init rollback (no external migration).')
       }
       
       if (this.migrationHistory.includes('prisma_migrations')) {

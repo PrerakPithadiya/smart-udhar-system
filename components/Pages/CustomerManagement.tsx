@@ -43,6 +43,7 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({ onDeepLi
   const [formData, setFormData] = useState<Partial<Customer>>({});
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
   const filteredCustomers = useMemo(() => {
     // Don't filter if still loading initial data
@@ -162,6 +163,152 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({ onDeepLi
     }
   };
 
+  // CSV import helpers
+  const parseCSVLine = (line: string): string[] => {
+    const out: string[] = [];
+    let i = 0;
+    while (i < line.length) {
+      if (line[i] === '"') {
+        i++;
+        let field = '';
+        while (i < line.length && line[i] !== '"') {
+          field += line[i];
+          i++;
+        }
+        if (line[i] === '"') i++;
+        out.push(field.trim());
+        if (line[i] === ',') i++;
+      } else {
+        let field = '';
+        while (i < line.length && line[i] !== ',') {
+          field += line[i];
+          i++;
+        }
+        out.push(field.trim());
+        if (line[i] === ',') i++;
+      }
+    }
+    return out;
+  };
+
+  const handleImportCustomers = async (file: File) => {
+    if (!file || !file.name.toLowerCase().endsWith('.csv')) {
+      addToast('Please select a valid CSV file.', 'error');
+      return;
+    }
+    setIsImporting(true);
+    let imported = 0;
+    let failed = 0;
+
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) {
+        addToast('CSV has no data rows.', 'warning');
+        return;
+      }
+
+      const headerRow = parseCSVLine(lines[0]);
+      const norm = (s: string) => s.toLowerCase().replace(/\s/g, '');
+      const idxFor = (...names: string[]) => {
+        const normNames = names.map(norm);
+        return headerRow.findIndex(h => normNames.includes(norm(h)));
+      };
+
+      const idxName = idxFor('Name', 'CustomerName', 'Customer');
+      const idxEmail = idxFor('Email');
+      const idxMobile = idxFor('Mobile', 'Phone', 'MobileNumber');
+      const idxBalance = idxFor('Balance');
+      const idxStatus = idxFor('Status');
+      const idxJoinDate = idxFor('JoinDate', 'Join Date');
+      const idxAddress = idxFor('Address');
+      const idxNotes = idxFor('Notes', 'Remarks');
+
+      if (idxName === -1 || idxMobile === -1) {
+        addToast('CSV must have at least Name and Mobile columns.', 'error');
+        return;
+      }
+
+      const todayIso = new Date().toISOString().split('T')[0];
+
+      for (let r = 1; r < lines.length; r++) {
+        const row = parseCSVLine(lines[r]);
+        if (row.length === 0) continue;
+        const get = (idx: number) => (idx >= 0 && row[idx] !== undefined ? row[idx].trim() : '');
+
+        const name = get(idxName);
+        const email = get(idxEmail);
+        const mobile = get(idxMobile);
+        const balanceStr = get(idxBalance);
+        const statusRaw = (get(idxStatus) || 'active').toLowerCase();
+        const joinDateStr = get(idxJoinDate) || todayIso;
+        const address = get(idxAddress);
+        const notes = get(idxNotes);
+
+        if (!name || !mobile) {
+          failed++;
+          continue;
+        }
+
+        // Skip if a customer with same mobile already exists
+        const exists = customers.find(c => c.mobile === mobile);
+        if (exists) {
+          failed++;
+          continue;
+        }
+
+        const balance = balanceStr ? Number(balanceStr) : 0;
+        const status: 'active' | 'inactive' =
+          statusRaw === 'inactive' ? 'inactive' : 'active';
+
+        const joinDateIso = new Date(joinDateStr).toISOString();
+
+        const newCustomer: Customer = {
+          id: '',
+          name,
+          email,
+          mobile,
+          balance: Number.isNaN(balance) ? 0 : balance,
+          status,
+          lastActivity: joinDateIso,
+          address: address || undefined,
+          notes: notes || undefined,
+          joinDate: joinDateIso,
+        };
+
+        try {
+          await addCustomer(newCustomer);
+          imported++;
+        } catch {
+          failed++;
+        }
+      }
+
+      if (imported > 0) {
+        addToast(
+          `Imported ${imported} customers from CSV${
+            failed ? ` (${failed} rows skipped)` : ''
+          }.`,
+          'success',
+        );
+      } else {
+        addToast('No customers were imported from CSV.', 'warning');
+      }
+    } catch {
+      addToast('Failed to read or process the CSV file.', 'error');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void handleImportCustomers(file);
+    }
+    e.target.value = '';
+  };
+
   return (
     <div className="animate-fade-in p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6">
       {loading ? (
@@ -186,6 +333,21 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({ onDeepLi
               <span>Delete ({selectedCustomerIds.size})</span>
             </button>
           )}
+          <label className="flex items-center space-x-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all shadow-sm cursor-pointer">
+            {isImporting ? (
+              <Icon name="loader-2" className="animate-spin" size={16} />
+            ) : (
+              <Icon name="upload" size={16} />
+            )}
+            <span>Import CSV</span>
+            <input
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={handleImportFileChange}
+              disabled={isImporting}
+            />
+          </label>
           <button onClick={openAddModal} className="flex items-center space-x-2 px-4 py-2 bg-primary-600 text-white rounded-xl text-sm font-bold hover:bg-primary-700 transition-all shadow-lg shadow-primary-500/20 uppercase tracking-widest">
             <Icon name="plus" size={16} />
             <span>Add Customer</span>

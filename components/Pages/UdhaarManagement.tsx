@@ -69,6 +69,7 @@ export const UdhaarManagement: React.FC<UdhaarManagementProps> = ({
     transactions,
     customers,
     items,
+    addTransaction,
     updateTransaction,
     deleteTransaction,
     addCustomer,
@@ -100,6 +101,13 @@ export const UdhaarManagement: React.FC<UdhaarManagementProps> = ({
   const [discardModalOpen, setDiscardModalOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importInProgress, setImportInProgress] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    imported: number;
+    failed: number;
+    errors: string[];
+  } | null>(null);
 
   // Export State
   const [exportFilters, setExportFilters] = useState({
@@ -144,7 +152,8 @@ export const UdhaarManagement: React.FC<UdhaarManagementProps> = ({
       editModalOpen ||
       deleteModalOpen ||
       discardModalOpen ||
-      isExportModalOpen
+      isExportModalOpen ||
+      isImportModalOpen
     ) {
       document.body.style.overflow = "hidden";
     } else {
@@ -709,6 +718,176 @@ export const UdhaarManagement: React.FC<UdhaarManagementProps> = ({
     addToast(`${dataToExport.length} entries exported to CSV.`, "success");
   };
 
+  // Parse CSV line handling quoted fields (e.g. "Name, Inc.")
+  const parseCSVLine = (line: string): string[] => {
+    const out: string[] = [];
+    let i = 0;
+    while (i < line.length) {
+      if (line[i] === '"') {
+        i++;
+        let field = "";
+        while (i < line.length && line[i] !== '"') {
+          field += line[i];
+          i++;
+        }
+        if (line[i] === '"') i++;
+        out.push(field.trim());
+        if (line[i] === ",") i++;
+      } else {
+        let field = "";
+        while (i < line.length && line[i] !== ",") {
+          field += line[i];
+          i++;
+        }
+        out.push(field.trim());
+        if (line[i] === ",") i++;
+      }
+    }
+    return out;
+  };
+
+  // Normalize date to YYYY-MM-DD
+  const normalizeDate = (val: string): string => {
+    if (!val || val === "-") return "";
+    const d = new Date(val.trim());
+    if (isNaN(d.getTime())) return "";
+    return d.toISOString().split("T")[0];
+  };
+
+  const handleImportCSV = async (file: File) => {
+    if (!file || !file.name.toLowerCase().endsWith(".csv")) {
+      addToast("Please select a CSV file.", "warning");
+      return;
+    }
+    setImportInProgress(true);
+    setImportResult(null);
+    const errors: string[] = [];
+    let imported = 0;
+
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) {
+        addToast("CSV has no data rows.", "warning");
+        setImportInProgress(false);
+        return;
+      }
+
+      const headerLine = lines[0];
+      const headers = parseCSVLine(headerLine).map((h) => h.trim());
+      const getCol = (row: string[], name: string): string => {
+        const i = headers.findIndex(
+          (h) => h.toLowerCase().replace(/\s/g, "") === name.toLowerCase().replace(/\s/g, "")
+        );
+        return i >= 0 && row[i] !== undefined ? String(row[i]).trim() : "";
+      };
+      // Also support exact export headers
+      const col = (row: string[], ...names: string[]) => {
+        for (const n of names) {
+          const v = getCol(row, n);
+          if (v) return v;
+        }
+        return "";
+      };
+
+      const usedBillNumbers = new Set(transactions.map((t) => t.billNumber));
+
+      for (let r = 1; r < lines.length; r++) {
+        const row = parseCSVLine(lines[r]);
+        if (row.length === 0) continue;
+
+        const customerName = col(row, "CustomerName", "Customer Name", "customername");
+        const billNo = col(row, "BillNo", "Bill No", "billno");
+        const billDate = col(row, "BillDate", "Bill Date", "billdate");
+        const amountStr = col(row, "Amount", "amount");
+        const dueDate = col(row, "DueDate", "Due Date", "duedate");
+        const statusRaw = col(row, "Status", "status");
+        const settledDate = col(row, "SettledDate", "Settled Date", "settleddate");
+        const categoryRaw = col(row, "Category", "category");
+
+        if (!customerName) {
+          errors.push(`Row ${r + 1}: Missing customer name. Skipped.`);
+          continue;
+        }
+
+        const amount = parseFloat(amountStr) || 0;
+        const date = normalizeDate(billDate) || formatDateForInput(new Date());
+        const due = normalizeDate(dueDate) || date;
+        const status: "Paid" | "Unpaid" =
+          statusRaw.toLowerCase() === "paid" ? "Paid" : "Unpaid";
+        const paidDate = status === "Paid" && settledDate ? normalizeDate(settledDate) : undefined;
+        const category: ItemCategory | "Mixed" =
+          categoryRaw && ["Fertilizers", "Seeds", "Insecticides", "Others", "Mixed"].includes(categoryRaw)
+            ? (categoryRaw as ItemCategory | "Mixed")
+            : "Mixed";
+
+        let customer = customers.find(
+          (c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase()
+        );
+        if (!customer) {
+          try {
+            customer = await addCustomer({
+              id: "",
+              name: customerName.trim(),
+              email: "",
+              mobile: "",
+              balance: 0,
+              status: "active",
+              joinDate: new Date().toISOString().split("T")[0],
+            });
+          } catch (e) {
+            errors.push(`Row ${r + 1}: Failed to create customer "${customerName}".`);
+            continue;
+          }
+        }
+
+        let finalBillNo = billNo;
+        if (!finalBillNo) {
+          let suffix = 1;
+          while (usedBillNumbers.has(`IMPORT-${suffix}`)) suffix++;
+          finalBillNo = `IMPORT-${suffix}`;
+          usedBillNumbers.add(finalBillNo);
+        }
+
+        try {
+          await addTransaction({
+            id: "",
+            customerId: customer.id,
+            customerName: customer.name,
+            billNumber: finalBillNo,
+            date,
+            dueDate: due,
+            amount,
+            status,
+            category,
+            paidDate: paidDate || undefined,
+            items: [],
+          });
+          imported++;
+        } catch (e) {
+          errors.push(`Row ${r + 1}: Failed to create entry for "${customerName}" (${finalBillNo}).`);
+        }
+      }
+
+      setImportResult({
+        imported,
+        failed: errors.length,
+        errors: errors.slice(0, 10),
+      });
+      if (imported > 0) {
+        addToast(`${imported} udhaar entries imported successfully.`, "success");
+      }
+      if (errors.length > 0 && imported === 0) {
+        addToast("Import completed with errors. No entries were imported.", "error");
+      }
+    } catch (e) {
+      addToast("Failed to read or process the CSV file.", "error");
+      setImportResult({ imported: 0, failed: 1, errors: ["Could not read file."] });
+    } finally {
+      setImportInProgress(false);
+    }
+  };
+
   return (
     <>
       <BillPrintTemplate transaction={transactionToPrint} />
@@ -736,6 +915,17 @@ export const UdhaarManagement: React.FC<UdhaarManagementProps> = ({
               >
                 <Icon name="download" size={16} />
                 <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportResult(null);
+                  setIsImportModalOpen(true);
+                }}
+                className="flex items-center space-x-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
+              >
+                <Icon name="upload" size={16} />
+                <span>Import CSV</span>
               </button>
               <button
                 onClick={handleAddNew}
@@ -1198,6 +1388,83 @@ export const UdhaarManagement: React.FC<UdhaarManagementProps> = ({
                 className="px-6 py-2 bg-primary-600 text-white rounded-lg font-bold text-sm hover:bg-primary-700 transition-all flex items-center gap-2"
               >
                 <Icon name="check" size={16} /> Apply & Download
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import CSV Modal */}
+      {isImportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/60 backdrop-blur-md"
+            onClick={() => !importInProgress && setIsImportModalOpen(false)}
+          />
+          <div className="relative bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-slide-in">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Icon name="upload" size={20} className="text-primary-500" /> Import Udhaar CSV
+              </h3>
+              <button
+                onClick={() => !importInProgress && setIsImportModalOpen(false)}
+                disabled={importInProgress}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 disabled:opacity-50"
+              >
+                <Icon name="x" size={20} />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Upload a CSV file with columns: <strong>Customer Name</strong>, <strong>Bill No</strong>, <strong>Bill Date</strong>, <strong>Amount</strong>, <strong>Due Date</strong>, <strong>Status</strong>, <strong>Settled Date</strong>, <strong>Category</strong>. Headers can vary (e.g. &quot;Customer Name&quot; or &quot;CustomerName&quot;). Entries are saved to your account only.
+              </p>
+              <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-xl cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
+                {importInProgress ? (
+                  <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                    <Icon name="loader-2" size={24} className="animate-spin" /> Importing…
+                  </span>
+                ) : (
+                  <>
+                    <Icon name="upload" size={32} className="text-slate-400 mb-2" />
+                    <span className="text-sm font-medium text-slate-600 dark:text-slate-300">Click or drop a CSV file</span>
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleImportCSV(file);
+                    e.target.value = "";
+                  }}
+                  disabled={importInProgress}
+                />
+              </label>
+              {importResult && (
+                <div className="rounded-lg bg-slate-100 dark:bg-slate-700/50 p-4 space-y-2 text-sm">
+                  <p className="font-medium text-slate-900 dark:text-white">
+                    Imported: <span className="text-primary-600">{importResult.imported}</span>
+                    {importResult.failed > 0 && (
+                      <> · Errors: <span className="text-red-600">{importResult.failed}</span></>
+                    )}
+                  </p>
+                  {importResult.errors.length > 0 && (
+                    <ul className="list-disc list-inside text-slate-600 dark:text-slate-400 text-xs max-h-24 overflow-y-auto">
+                      {importResult.errors.map((err, i) => (
+                        <li key={i}>{err}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex justify-end">
+              <button
+                onClick={() => setIsImportModalOpen(false)}
+                className="px-4 py-2 bg-slate-200 dark:bg-slate-600 text-slate-800 dark:text-slate-200 rounded-lg font-medium text-sm hover:bg-slate-300 dark:hover:bg-slate-500"
+              >
+                Close
               </button>
             </div>
           </div>

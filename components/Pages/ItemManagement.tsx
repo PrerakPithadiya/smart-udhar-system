@@ -75,6 +75,7 @@ export const ItemManagement: React.FC = () => {
   const [formData, setFormData] = useState<Partial<Item>>({});
   const [itemToDelete, setItemToDelete] = useState<Item | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const [validationErrors, setValidationErrors] = useState<
     Record<string, string>
   >({});
@@ -205,7 +206,7 @@ export const ItemManagement: React.FC = () => {
     const itemCategories = Array.from(
       new Set(items.map((item) => item.category)),
     );
-    // Merge: standard first, then any custom (from Supabase), then any from items not yet in either
+    // Merge: standard first, then any custom (from database), then any from items not yet in either
     const all = [
       ...new Set([
         ...standardCategories,
@@ -234,7 +235,7 @@ export const ItemManagement: React.FC = () => {
       return;
     }
 
-    // Persist to Supabase via DataContext
+    // Persist to database via DataContext
     await addCustomCategory(trimmedCategory);
 
     // Pre-select the new category in the form (if modal is open)
@@ -308,6 +309,169 @@ export const ItemManagement: React.FC = () => {
       setIsLoading(false);
       addToast("Items exported successfully", "success");
     }, 1000);
+  };
+
+  // CSV import helpers
+  const parseCSVLine = (line: string): string[] => {
+    const out: string[] = [];
+    let i = 0;
+    while (i < line.length) {
+      if (line[i] === '"') {
+        i++;
+        let field = "";
+        while (i < line.length && line[i] !== '"') {
+          field += line[i];
+          i++;
+        }
+        if (line[i] === '"') i++;
+        out.push(field.trim());
+        if (line[i] === ",") i++;
+      } else {
+        let field = "";
+        while (i < line.length && line[i] !== ",") {
+          field += line[i];
+          i++;
+        }
+        out.push(field.trim());
+        if (line[i] === ",") i++;
+      }
+    }
+    return out;
+  };
+
+  const handleImportItems = async (file: File) => {
+    if (!file || !file.name.toLowerCase().endsWith(".csv")) {
+      addToast("Please select a valid CSV file.", "error");
+      return;
+    }
+
+    setIsImporting(true);
+    let imported = 0;
+    let failed = 0;
+
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) {
+        addToast("CSV has no data rows.", "warning");
+        return;
+      }
+
+      const headersRaw = parseCSVLine(lines[0]);
+      const normalize = (s: string) => s.toLowerCase().replace(/\s/g, "");
+      const headerIndex = (names: string[]) => {
+        for (const n of names) {
+          const idx = headersRaw.findIndex(
+            (h) => normalize(h) === normalize(n),
+          );
+          if (idx >= 0) return idx;
+        }
+        return -1;
+      };
+
+      const idxName = headerIndex(["Name", "ItemName"]);
+      const idxCode = headerIndex(["Code", "ItemCode"]);
+      const idxHsn = headerIndex(["HSNCode", "HSN Code"]);
+      const idxPrice = headerIndex(["Price"]);
+      const idxUnit = headerIndex(["Unit"]);
+      const idxCategory = headerIndex(["Category"]);
+      const idxDesc = headerIndex(["Description"]);
+
+      if (idxName === -1 || idxCode === -1 || idxHsn === -1 || idxPrice === -1) {
+        addToast(
+          "CSV must have at least Name, Code, HSN Code, and Price columns.",
+          "error",
+        );
+        return;
+      }
+
+      for (let r = 1; r < lines.length; r++) {
+        const row = parseCSVLine(lines[r]);
+        if (row.length === 0) continue;
+
+        const get = (idx: number) =>
+          idx >= 0 && row[idx] !== undefined ? row[idx].trim() : "";
+
+        const name = get(idxName);
+        const code = get(idxCode);
+        const hsnCode = get(idxHsn);
+        const priceStr = get(idxPrice);
+        const unitStr = idxUnit >= 0 ? get(idxUnit) : "";
+        const categoryStr = idxCategory >= 0 ? get(idxCategory) : "";
+        const desc = idxDesc >= 0 ? get(idxDesc) : "";
+
+        if (!name || !code || !hsnCode) {
+          failed++;
+          continue;
+        }
+
+        const price = parseFloat(priceStr);
+        if (Number.isNaN(price) || price < 0) {
+          failed++;
+          continue;
+        }
+
+        const validUnits: ItemUnit[] = [
+          "kg",
+          "L",
+          "m",
+          "Pack",
+          "Bottle",
+          "Box",
+          "Piece",
+        ];
+        const unit = (validUnits.includes(unitStr as ItemUnit)
+          ? (unitStr as ItemUnit)
+          : "Piece") as ItemUnit;
+
+        const category =
+          (categoryStr as ItemCategory) && categoryStr.trim().length > 0
+            ? (categoryStr as ItemCategory)
+            : ("Others" as ItemCategory);
+
+        try {
+          await addItem({
+            id: "",
+            name,
+            code,
+            hsnCode,
+            price,
+            unit,
+            category,
+            description: desc,
+            createdAt: new Date().toISOString(),
+          } as Item);
+          imported++;
+        } catch {
+          failed++;
+        }
+      }
+
+      if (imported > 0) {
+        addToast(
+          `Imported ${imported} items from CSV${
+            failed ? ` (${failed} rows skipped)` : ""
+          }.`,
+          "success",
+        );
+      } else {
+        addToast("No items were imported from CSV.", "warning");
+      }
+    } catch {
+      addToast("Failed to read or process the CSV file.", "error");
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleImportFileChange = (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void handleImportItems(file);
+    }
+    e.target.value = "";
   };
 
   // Modal Handlers
@@ -453,6 +617,21 @@ export const ItemManagement: React.FC = () => {
             )}
             <span>Export CSV</span>
           </button>
+          <label className="flex items-center space-x-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+            {isImporting ? (
+              <Icon name="loader-2" className="animate-spin" size={16} />
+            ) : (
+              <Icon name="upload" size={16} />
+            )}
+            <span>Import CSV</span>
+            <input
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={handleImportFileChange}
+              disabled={isImporting}
+            />
+          </label>
           <button
             onClick={openAddModal}
             className="flex items-center space-x-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors"

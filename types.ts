@@ -12,6 +12,7 @@ export interface User {
   joinDate?: string;
 
   createdByUserId?: string | null;
+  createdByUserName?: string | null;  // Parent user who created this member (from CreatedMember table)
   createdSource?: string | null;
   credentialsProvided?: boolean;
 }

@@ -1,12 +1,14 @@
 import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
-import { supabase } from "../../lib/supabase";
 import { Icon } from "../ui/Icon";
 import { useToast } from "../../context/ToastContext";
+import { api } from "../../lib/apiClient";
 
-interface LoginPageProps {}
+interface LoginPageProps {
+  onNavigateToSignup?: () => void;
+}
 
-export const LoginPage: React.FC<LoginPageProps> = () => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onNavigateToSignup }) => {
   const { login } = useAuth();
   const { addToast } = useToast();
 
@@ -82,30 +84,17 @@ export const LoginPage: React.FC<LoginPageProps> = () => {
 
     setForgotLoading(true);
     try {
-      const trimmedEmail = forgotEmail.trim().toLowerCase();
-
-      const { data: updatedUser, error: updateError } = await supabase
-        .from("users")
-        .update({ password_hash: forgotPassword })
-        .eq("email", trimmedEmail)
-        .select("id")
-        .maybeSingle();
-
-      if (updateError) throw updateError;
-
-      if (!updatedUser) {
-        setForgotError("No account found with that email.");
-        return;
-      }
-
+      await api.auth.resetPassword({
+        email: forgotEmail.trim(),
+        newPassword: forgotPassword,
+      });
       addToast("Password updated successfully. Please log in.", "success");
       setIsForgotModalOpen(false);
       setForgotEmail("");
       setForgotPassword("");
       setForgotConfirmPassword("");
     } catch (err: any) {
-      const message = err?.message || "Failed to send reset email";
-
+      const message = err?.message || "Failed to update password";
       setForgotError(message);
       addToast("Failed to reset password.", "error");
     } finally {
@@ -349,7 +338,20 @@ export const LoginPage: React.FC<LoginPageProps> = () => {
           </form>
 
           <p className="text-center text-sm text-slate-600 dark:text-slate-400">
-            Contact your administrator to create an account.
+            {onNavigateToSignup ? (
+              <>
+                Don&apos;t have an account?{" "}
+                <button
+                  type="button"
+                  onClick={onNavigateToSignup}
+                  className="font-medium text-primary-600 hover:text-primary-500 dark:text-primary-400"
+                >
+                  Create one
+                </button>
+              </>
+            ) : (
+              "Contact your administrator to create an account."
+            )}
           </p>
         </div>
       </div>

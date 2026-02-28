@@ -1,0 +1,51 @@
+Bill No,Date,Customer,Amount,Mode,Status,Settled On
+UB0002,2025-02-05,Beta Agro Inputs,8400,Cash,Paid,2025-02-05
+UB0004,2025-02-20,Delta Fertilizers,22150,Bank Transfer,Paid,2025-02-20
+UB0007,2025-02-18,Eta Krishi Seva,11800,UPI,Paid,2025-02-18
+UB0009,2025-02-22,Iota Agrochem,7800,Cash,Paid,2025-02-22
+UB0012,2025-02-28,Mu Crop Care,9100,Bank Transfer,Paid,2025-02-28
+UB0014,2025-03-01,Xi Farmers Point,4200,Cash,Paid,2025-03-01
+UB0020,2025-03-21,Upsilon Krishi Point,8700,UPI,Paid,2025-03-21
+UB0023,2025-03-25,Psi Agro Solutions,15400,Bank Transfer,Paid,2025-03-25
+UB0026,2025-04-01,Sunrise Agro,8800,Cash,Paid,2025-04-01
+UB0029,2025-04-10,Kisan Bazaar,18500,Bank Transfer,Paid,2025-04-10
+UB0032,2025-04-20,Hillside Krishi,5400,Cash,Paid,2025-04-20
+UB0035,2025-04-27,Rural Seeds Depot,4500,UPI,Paid,2025-04-27
+UB0038,2025-05-01,Happy Farmers,7900,Cash,Paid,2025-05-01
+UB0041,2025-05-10,Harvest Agro Shop,4700,UPI,Paid,2025-05-10
+UB0044,2025-05-22,Sai Krishi Seva,4300,Cash,Paid,2025-05-22
+UB0047,2025-06-01,Ganesh Agro Center,8600,Bank Transfer,Paid,2025-06-01
+UB0001,2025-02-15,Alpha Traders,5000,Cash,Pending,
+UB0003,2025-02-18,Gamma Seeds House,6000,UPI,Pending,
+UB0005,2025-02-22,Epsilon Farm Care,4000,Cash,Pending,
+UB0006,2025-02-24,Zeta Agro Center,2000,Cash,Pending,
+UB0008,2025-02-28,Theta Agro Mall,1500,UPI,Pending,
+UB0010,2025-03-02,Kappa Farm Supplies,2500,Cash,Pending,
+UB0011,2025-03-04,Lambda Agro Agency,5000,Bank Transfer,Pending,
+UB0013,2025-03-06,Nu Krishi Kendra,3200,Cash,Pending,
+UB0015,2025-03-08,Omicron Agro Hub,8000,UPI,Pending,
+UB0016,2025-03-10,Pi Seed Store,2600,Cash,Pending,
+UB0017,2025-03-12,Rho Crop Care,3500,Cash,Pending,
+UB0018,2025-03-14,Sigma Agro Traders,4200,Bank Transfer,Pending,
+UB0019,2025-03-16,Tau Farm Mart,1800,UPI,Pending,
+UB0021,2025-03-18,Phi Seeds & Fert,4300,Cash,Pending,
+UB0022,2025-03-20,Chi Agrochemicals,3600,Bank Transfer,Pending,
+UB0024,2025-03-22,Omega Farm Services,2400,Cash,Pending,
+UB0025,2025-03-24,Green Valley Store,4100,UPI,Pending,
+UB0027,2025-03-26,Shakti Krishi,2800,Cash,Pending,
+UB0028,2025-03-28,Annapurna Seeds,3300,Bank Transfer,Pending,
+UB0030,2025-03-30,Field Care Center,1900,Cash,Pending,
+UB0031,2025-04-02,RiverSide Agro,3200,UPI,Pending,
+UB0033,2025-04-04,Valley Agro Mart,5300,Cash,Pending,
+UB0034,2025-04-06,Prime Agro Store,2200,Bank Transfer,Pending,
+UB0036,2025-04-08,Metro Agro Hub,9800,Cash,Pending,
+UB0037,2025-04-10,Village Fresh Agro,3600,UPI,Pending,
+UB0039,2025-04-12,Krishi Junction,2700,Cash,Pending,
+UB0040,2025-04-14,AgroPoint Center,4100,Bank Transfer,Pending,
+UB0042,2025-04-16,FarmCare Hub,2400,Cash,Pending,
+UB0043,2025-04-18,GrowMore Agro,6200,UPI,Pending,
+UB0045,2025-04-20,Om Agro Store,3800,Cash,Pending,
+UB0046,2025-04-22,Vishwas Agro,2900,Bank Transfer,Pending,
+UB0048,2025-04-24,Shree Seeds & Fert,4300,Cash,Pending,
+UB0049,2025-04-26,Alpha Traders,7400,UPI,Pending,
+UB0050,2025-04-28,Beta Agro Inputs,5200,Cash,Pending,

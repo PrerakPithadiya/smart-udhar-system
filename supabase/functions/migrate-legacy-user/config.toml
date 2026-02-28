@@ -1,2 +1,0 @@
-# Allow legacy users to call this function before they have a Supabase Auth session
-verify_jwt = false

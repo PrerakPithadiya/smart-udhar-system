@@ -2,35 +2,32 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import { supabase } from '../../lib/supabase';
 import { Icon } from '../ui/Icon';
 import { Theme } from '../../types';
+import { api, ApiError } from '../../lib/apiClient';
+
+const NOTIFICATIONS_KEY = 'lumina_notifications';
 
 export const SettingsPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, refreshSession } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { addToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'business' | 'preferences'>('business');
+  const [activeTab, setActiveTab] = useState<'profile' | 'preferences'>('profile');
   const [isLoading, setIsLoading] = useState(false);
-
-  // Business Settings State
-  const [businessData, setBusinessData] = useState({
-    companyName: user?.businessName || '',
-    address: '',
-    gstin: '',
-    email: user?.email || '',
-    phone: user?.mobile || '',
-    terms: '1. Goods once sold will not be taken back.\n2. Interest @ 24% p.a. will be charged if unpaid by due date.',
-    currency: 'INR'
-  });
 
   // Profile Settings State
   const [profileData, setProfileData] = useState({
     name: user?.name || '',
     email: user?.email || '',
+    mobile: user?.mobile || '',
     role: user?.role || 'Admin'
   });
+
+  // Password change (optional)
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   // Notification Preferences
   const [notifications, setNotifications] = useState({
@@ -40,98 +37,70 @@ export const SettingsPage: React.FC = () => {
     marketing: false
   });
 
-  // Load persistence
+  // Load notification preferences from localStorage
   useEffect(() => {
-    if (!user) return;
-
-    const loadSettings = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('user_settings')
-          .select('*')
-          .eq('user_id', user.id)
-          .maybeSingle();
-
-        if (error) throw error;
-
-        if (data?.business) {
-          setBusinessData(prev => ({ ...prev, ...data.business }));
-        } else {
-          // Initialize with user defaults if no saved settings
-          setBusinessData(prev => ({
-            ...prev,
-            companyName: user.businessName || '',
-            email: user.email || '',
-            phone: user.mobile || ''
-          }));
-        }
-
-        if (data?.notifications) {
-          setNotifications(prev => ({ ...prev, ...data.notifications }));
-        }
-      } catch (err) {
-        // Fallback to user defaults
-        setBusinessData(prev => ({
-          ...prev,
-          companyName: user.businessName || '',
-          email: user.email || '',
-          phone: user.mobile || ''
-        }));
-      }
-    };
-
-    loadSettings();
-  }, [user]);
-
-  const handleSaveBusiness = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) return;
-    setIsLoading(true);
-
     try {
-      const { error } = await supabase
-        .from('user_settings')
-        .upsert({
-          user_id: user.id,
-          business: businessData,
-          notifications,
-          theme
-        });
+      const notifStored = localStorage.getItem(NOTIFICATIONS_KEY);
+      if (notifStored) {
+        const parsed = JSON.parse(notifStored);
+        setNotifications(prev => ({ ...prev, ...parsed }));
+      }
+    } catch (_) {}
+  }, []);
 
-      if (error) throw error;
-      addToast('Business settings saved successfully.', 'success');
-    } catch (err) {
-      addToast('Failed to save business settings.', 'error');
-    } finally {
-      setIsLoading(false);
+  // Persist notification preferences when they change
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(notifications));
+    } catch (_) {}
+  }, [notifications]);
+
+  // Sync profile form when user changes
+  useEffect(() => {
+    if (user) {
+      setProfileData({
+        name: user.name || '',
+        email: user.email || '',
+        mobile: user.mobile || '',
+        role: user.role || 'Admin'
+      });
     }
-  };
+  }, [user]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
+    if (newPassword && newPassword !== confirmPassword) {
+      addToast('New password and confirm password do not match.', 'error');
+      return;
+    }
+    if (newPassword && !currentPassword) {
+      addToast('Enter your current password to set a new one.', 'error');
+      return;
+    }
     setIsLoading(true);
 
     try {
-      if (!user) throw new Error('No user');
-      const { error } = await supabase
-        .from('users')
-        .update({
-          name: profileData.name,
-          email: profileData.email
-        })
-        .eq('id', user.id);
-
-      if (error) throw error;
+      await api.auth.updateProfile({
+        name: profileData.name,
+        email: profileData.email,
+        mobile: profileData.mobile || undefined,
+        ...(newPassword ? { currentPassword, newPassword } : {})
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      await refreshSession();
       addToast('Profile updated successfully.', 'success');
     } catch (err) {
-      addToast('Failed to update profile.', 'error');
+      const message = err instanceof ApiError ? err.message : 'Failed to update profile.';
+      addToast(message, 'error');
     } finally {
       setIsLoading(false);
     }
   };
 
   const tabs = [
-    { id: 'business', label: 'Business Profile', icon: 'briefcase' },
     { id: 'profile', label: 'My Account', icon: 'user' },
     { id: 'preferences', label: 'App Preferences', icon: 'settings' },
   ] as const;
@@ -164,90 +133,6 @@ export const SettingsPage: React.FC = () => {
 
         {/* Main Content Area */}
         <div className="flex-1 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6 lg:p-8 min-h-[500px]">
-          
-          {/* Business Settings */}
-          {activeTab === 'business' && (
-            <div className="space-y-6 animate-fade-in">
-              <div className="border-b border-slate-100 dark:border-slate-700 pb-4">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">Business Information</h2>
-                <p className="text-sm text-slate-500">These details will appear on your invoices and reports.</p>
-              </div>
-
-              <form onSubmit={handleSaveBusiness} className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-1">
-                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Company Name</label>
-                    <input 
-                      type="text" 
-                      required
-                      value={businessData.companyName}
-                      onChange={e => setBusinessData({...businessData, companyName: e.target.value})}
-                      className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">GSTIN / Tax ID</label>
-                    <input 
-                      type="text" 
-                      value={businessData.gstin}
-                      onChange={e => setBusinessData({...businessData, gstin: e.target.value})}
-                      placeholder="e.g. 27ABCDE1234F1Z5"
-                      className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Contact Email</label>
-                    <input 
-                      type="email" 
-                      value={businessData.email}
-                      onChange={e => setBusinessData({...businessData, email: e.target.value})}
-                      className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Contact Phone</label>
-                    <input 
-                      type="text" 
-                      value={businessData.phone}
-                      onChange={e => setBusinessData({...businessData, phone: e.target.value})}
-                      className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                    />
-                  </div>
-                  <div className="md:col-span-2 space-y-1">
-                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Address</label>
-                    <textarea 
-                      rows={3}
-                      value={businessData.address}
-                      onChange={e => setBusinessData({...businessData, address: e.target.value})}
-                      placeholder="Enter full business address..."
-                      className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white resize-none"
-                    />
-                  </div>
-                  <div className="md:col-span-2 space-y-1">
-                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Invoice Terms & Conditions</label>
-                    <textarea 
-                      rows={3}
-                      value={businessData.terms}
-                      onChange={e => setBusinessData({...businessData, terms: e.target.value})}
-                      className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white resize-none text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-4 flex justify-end border-t border-slate-100 dark:border-slate-700">
-                  <button 
-                    type="submit" 
-                    disabled={isLoading}
-                    className="flex items-center gap-2 px-6 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium transition-colors shadow-sm disabled:opacity-70"
-                  >
-                    {isLoading && <Icon name="loader-2" className="animate-spin" size={18} />}
-                    Save Changes
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-
           {/* Profile Settings */}
           {activeTab === 'profile' && (
             <div className="space-y-6 animate-fade-in">
@@ -296,23 +181,48 @@ export const SettingsPage: React.FC = () => {
                       className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
                     />
                   </div>
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Phone Number</label>
+                    <input 
+                      type="text" 
+                      value={profileData.mobile}
+                      onChange={e => setProfileData({...profileData, mobile: e.target.value})}
+                      placeholder="Optional"
+                      className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
+                    />
+                  </div>
                 </div>
 
                 <div className="pt-6 border-t border-slate-100 dark:border-slate-700">
                   <h3 className="text-md font-bold text-slate-900 dark:text-white mb-4">Change Password</h3>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">Leave blank to keep your current password.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-1">
-                      <label className="text-sm font-medium text-slate-700 dark:text-slate-300">New Password</label>
+                      <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Current Password</label>
                       <input 
                         type="password" 
+                        value={currentPassword}
+                        onChange={e => setCurrentPassword(e.target.value)}
                         placeholder="••••••••"
                         className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Confirm Password</label>
+                      <label className="text-sm font-medium text-slate-700 dark:text-slate-300">New Password</label>
                       <input 
                         type="password" 
+                        value={newPassword}
+                        onChange={e => setNewPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
+                      />
+                    </div>
+                    <div className="space-y-1 md:col-span-2">
+                      <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Confirm New Password</label>
+                      <input 
+                        type="password" 
+                        value={confirmPassword}
+                        onChange={e => setConfirmPassword(e.target.value)}
                         placeholder="••••••••"
                         className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
                       />

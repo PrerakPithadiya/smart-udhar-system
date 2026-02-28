@@ -346,6 +346,7 @@ const MainLayout: React.FC = () => {
 
 const AppContent: React.FC = () => {
   const { user, isLoading, isAuthenticated } = useAuth();
+  const [showSignup, setShowSignup] = useState(false);
 
   if (isLoading) {
     return (
@@ -360,11 +361,18 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // TEMPORARY: Bypass authentication for demo mode to ensure app runs
   // Show login page if not authenticated
-  // if (!isAuthenticated || !user) {
-  //   return <LoginPage />;
-  // }
+  if (!isAuthenticated || !user) {
+    if (showSignup) {
+      return (
+        <SignupPage
+          onSwitchToLogin={() => setShowSignup(false)}
+          isFirstUser={false}
+        />
+      );
+    }
+    return <LoginPage onNavigateToSignup={() => setShowSignup(true)} />;
+  }
 
   return <MainLayout />;
 };

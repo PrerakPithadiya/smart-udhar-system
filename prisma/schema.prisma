@@ -38,8 +38,47 @@ model User {
   payment_transactions PaymentTransaction[]
   bill_items          BillItem[]
   user_settings       UserSetting[]
+  creation_logs_as_creator UserCreationLog[] @relation("CreatorLog")
+  creation_logs_as_created UserCreationLog[] @relation("CreatedLog")
+  created_members          CreatedMember[]
 
   @@index([email])
+  @@index([organization_id])
+}
+
+// Tracks which user created which (for "Add Member" from profile) - legacy, for users created in User table
+model UserCreationLog {
+  id               String   @id @default(uuid())
+  creator_user_id  String
+  created_user_id  String
+  created_at       DateTime @default(now())
+
+  creator    User @relation("CreatorLog", fields: [creator_user_id], references: [id], onDelete: Cascade)
+  created_user User @relation("CreatedLog", fields: [created_user_id], references: [id], onDelete: Cascade)
+
+  @@index([creator_user_id])
+  @@index([created_user_id])
+}
+
+// Users created by another user (parent) - not stored in User table; parent's name stored here
+model CreatedMember {
+  id                String   @id @default(uuid())
+  name              String
+  email             String
+  password_hash     String?
+  avatar            String?
+  role              String   @default("user")
+  organization_id   String
+  creator_user_id  String
+  creator_name     String   // Parent user who created this member
+  join_date        DateTime @default(now())
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  creator          User     @relation(fields: [creator_user_id], references: [id], onDelete: Cascade)
+
+  @@unique([email])
+  @@index([creator_user_id])
   @@index([organization_id])
 }
 
@@ -73,7 +112,7 @@ model Customer {
 model Item {
   id              String    @id @default(uuid())
   name            String
-  code            String    @unique
+  code            String
   hsn_code        String?
   price           Decimal
   unit            String
@@ -88,6 +127,7 @@ model Item {
   user            User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
   bill_items      BillItem[]
 
+  @@unique([code, user_id])
   @@index([code])
   @@index([category])
   @@index([user_id])
@@ -97,7 +137,7 @@ model UdhaarTransaction {
   id                String    @id @default(uuid())
   customer_id       String
   customer_name     String
-  bill_number       String    @unique
+  bill_number       String
   date              DateTime
   paid_date         DateTime?
   due_date          DateTime
@@ -118,6 +158,7 @@ model UdhaarTransaction {
   customer          Customer  @relation(fields: [customer_id], references: [id], onDelete: Cascade)
   bill_items        BillItem[]
 
+  @@unique([bill_number, user_id])
   @@index([customer_id])
   @@index([status])
   @@index([due_date])

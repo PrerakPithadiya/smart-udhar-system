@@ -83,6 +83,7 @@ export const PaymentManagement: React.FC<PaymentManagementProps> = ({ initialSea
   const [currentPayment, setCurrentPayment] = useState<PaymentTransaction | null>(null);
   const [formData, setFormData] = useState<Partial<PaymentTransaction>>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
   // Initial Search Hook
   useEffect(() => {
@@ -216,6 +217,171 @@ export const PaymentManagement: React.FC<PaymentManagementProps> = ({ initialSea
     }, 1000);
   };
 
+  // CSV import helpers
+  const parseCSVLine = (line: string): string[] => {
+    const out: string[] = [];
+    let i = 0;
+    while (i < line.length) {
+      if (line[i] === '"') {
+        i++;
+        let field = '';
+        while (i < line.length && line[i] !== '"') {
+          field += line[i];
+          i++;
+        }
+        if (line[i] === '"') i++;
+        out.push(field.trim());
+        if (line[i] === ',') i++;
+      } else {
+        let field = '';
+        while (i < line.length && line[i] !== ',') {
+          field += line[i];
+          i++;
+        }
+        out.push(field.trim());
+        if (line[i] === ',') i++;
+      }
+    }
+    return out;
+  };
+
+  const handleImportPayments = async (file: File) => {
+    if (!file || !file.name.toLowerCase().endsWith('.csv')) {
+      addToast('Please select a valid CSV file.', 'error');
+      return;
+    }
+    setIsImporting(true);
+    let imported = 0;
+    let failed = 0;
+
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) {
+        addToast('CSV has no data rows.', 'warning');
+        return;
+      }
+
+      const headerRow = parseCSVLine(lines[0]);
+      const norm = (s: string) => s.toLowerCase().replace(/\s/g, '');
+      const idxFor = (...names: string[]) => {
+        const normNames = names.map(norm);
+        return headerRow.findIndex(h => normNames.includes(norm(h)));
+      };
+
+      const idxBill = idxFor('BillNo', 'Bill No');
+      const idxDate = idxFor('Date');
+      const idxCustomer = idxFor('Customer', 'CustomerName');
+      const idxAmount = idxFor('Amount');
+      const idxMode = idxFor('Mode', 'PaymentMode');
+      const idxRef = idxFor('Reference', 'ReferenceNumber');
+      const idxStatus = idxFor('Status');
+      const idxNotes = idxFor('Notes', 'Remarks');
+
+      if (idxBill === -1 || idxDate === -1 || idxCustomer === -1 || idxAmount === -1) {
+        addToast('CSV must have at least Bill No, Date, Customer, and Amount columns.', 'error');
+        return;
+      }
+
+      for (let r = 1; r < lines.length; r++) {
+        const row = parseCSVLine(lines[r]);
+        if (row.length === 0) continue;
+        const get = (idx: number) => (idx >= 0 && row[idx] !== undefined ? row[idx].trim() : '');
+
+        const billNumber = get(idxBill);
+        const dateStr = get(idxDate);
+        const customerName = get(idxCustomer);
+        const amountStr = get(idxAmount);
+        const modeRaw = get(idxMode) || 'Cash';
+        const ref = get(idxRef);
+        const statusRaw = (get(idxStatus) || 'Paid').toLowerCase();
+        const notes = get(idxNotes);
+
+        if (!billNumber || !dateStr || !customerName || !amountStr) {
+          failed++;
+          continue;
+        }
+
+        const amount = Number(amountStr);
+        if (Number.isNaN(amount) || amount <= 0) {
+          failed++;
+          continue;
+        }
+
+        const customer = customers.find(
+          c => c.name.trim().toLowerCase() === customerName.trim().toLowerCase(),
+        );
+        if (!customer) {
+          // Customer not found; skip this row
+          failed++;
+          continue;
+        }
+
+        const status: PaymentTransaction['status'] =
+          statusRaw === 'pending'
+            ? 'Pending'
+            : statusRaw === 'overdue'
+            ? 'Overdue'
+            : 'Paid';
+
+        const paymentMode: PaymentTransaction['paymentMode'] =
+          (['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Online'] as const).includes(
+            modeRaw as any,
+          )
+            ? (modeRaw as any)
+            : 'Cash';
+
+        const dateIso = new Date(dateStr).toISOString();
+        const paidDate =
+          status === 'Paid'
+            ? new Date(dateStr).toISOString()
+            : undefined;
+
+        try {
+          await addPayment({
+            id: '',
+            billNumber,
+            customerId: customer.id,
+            customerName: customer.name,
+            date: dateIso,
+            paidDate,
+            amount,
+            paymentMode,
+            referenceNumber: ref,
+            status,
+            notes: notes || undefined,
+          } as PaymentTransaction);
+          imported++;
+        } catch {
+          failed++;
+        }
+      }
+
+      if (imported > 0) {
+        addToast(
+          `Imported ${imported} payments from CSV${
+            failed ? ` (${failed} rows skipped)` : ''
+          }.`,
+          'success',
+        );
+      } else {
+        addToast('No payments were imported from CSV.', 'warning');
+      }
+    } catch {
+      addToast('Failed to read or process the CSV file.', 'error');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void handleImportPayments(file);
+    }
+    e.target.value = '';
+  };
+
   // CRUD
   const handleView = (p: PaymentTransaction) => {
       setCurrentPayment(p);
@@ -291,6 +457,21 @@ export const PaymentManagement: React.FC<PaymentManagementProps> = ({ initialSea
                <button onClick={handleExport} className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2">
                    <Icon name="download" size={16} /> Export
                </button>
+               <label className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2 cursor-pointer">
+                   {isImporting ? (
+                     <Icon name="loader-2" className="animate-spin" size={16} />
+                   ) : (
+                     <Icon name="upload" size={16} />
+                   )}
+                   <span>Import CSV</span>
+                   <input
+                     type="file"
+                     accept=".csv"
+                     className="hidden"
+                     onChange={handleImportFileChange}
+                     disabled={isImporting}
+                   />
+               </label>
            </div>
         </div>
 
